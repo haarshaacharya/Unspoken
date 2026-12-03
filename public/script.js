@@ -107,6 +107,13 @@ async function checkPassword() {
 
 function showRestrictedPopup() {
     triggerShakeLockCard();
+    // If login failed / not logged in, romantic-music.mp3 MUST play!
+    if (!currentUserRole) {
+        const audioEl = document.getElementById("bgMusicAudio");
+        if (audioEl && audioEl.paused) {
+            attemptAutoplay(audioEl);
+        }
+    }
     const hintContainer = document.getElementById("passwordHintContainer");
     if (hintContainer) {
         hintContainer.classList.remove("hidden");
@@ -133,12 +140,17 @@ function unlockWebsite(role = currentUserRole) {
         lockCard.classList.add("unlocking");
     }
 
+    // Turn OFF romantic-music.mp3 immediately on login (both Reader & Editor mode)
+    stopMusicOnLogin();
+
     if (unlockBtn) {
         setUnlockBtn("UNLOCKED ACCESS", "❤️");
-        playRomanticMusic();
         unlockBtn.style.background = "linear-gradient(135deg, #ff2a85, #ff758c)";
         unlockBtn.style.boxShadow = "0 0 35px rgba(255, 42, 133, 0.8)";
     }
+
+    // Always pull latest saved diary from server on login so Reader sees Editor's updates
+    loadDiaryData().catch(() => {});
 
     // Apply role class to document body
     if (role === "reader") {
@@ -239,18 +251,26 @@ function applyRoleUI(role = currentUserRole) {
 }
 
 function lockWebsite() {
-    // Ensure background music keeps playing continuously
-    playRomanticMusic();
-    const musicBtn = document.getElementById("musicToggleBtn");
-    if (musicBtn) musicBtn.classList.add("spinning");
+    // Flush any pending unsaved text edits if locking out from Editor
+    if (currentUserRole === "editor" && saveDebounceTimer !== null) {
+        saveDiaryToStorage(false, true);
+    }
 
     const hintContainer = document.getElementById("passwordHintContainer");
     if (hintContainer) hintContainer.classList.add("hidden");
 
-    // Clear saved session role completely
+    // Clear saved session role completely (user is no longer logged in)
     currentUserRole = null;
     sessionStorage.removeItem("user_role");
     sessionStorage.removeItem("editor_key");
+
+    // Now on lock screen (not logged in) -> resume romantic-music.mp3!
+    const audioEl = document.getElementById("bgMusicAudio");
+    if (audioEl) {
+        attemptAutoplay(audioEl);
+    }
+    const musicBtn = document.getElementById("musicToggleBtn");
+    if (musicBtn) musicBtn.classList.add("spinning");
 
     // Reset styles on body
     document.body.classList.remove("role-reader", "role-editor");
@@ -1691,10 +1711,55 @@ async function initDiarySystem() {
     setupAudioSystem();
 }
 
+let hasLoadedDiaryState = false;
+let saveDebounceTimer = null;
+let serverSaveQueue = Promise.resolve(true);
+let pendingDiaryPayload = null;
+
+async function uploadMediaToServer(file) {
+    const editorKey = sessionStorage.getItem("editor_key") || "Haarsh20";
+    const response = await fetch("/api/upload", {
+        method: "POST",
+        headers: {
+            "x-editor-key": editorKey,
+            "x-file-name": encodeURIComponent(file.name || "media"),
+            "Content-Type": file.type || "application/octet-stream"
+        },
+        body: file
+    });
+    if (!response.ok) {
+        throw new Error(`Upload failed (${response.status})`);
+    }
+    const json = await response.json();
+    if (!json.success || !json.url) {
+        throw new Error(json.message || "Upload failed");
+    }
+    return json.url;
+}
+
+function syncEditableTextsFromDOM() {
+    if (currentUserRole !== "editor" || !diaryState || !Array.isArray(diaryState.pages)) return;
+    document.querySelectorAll(".diary-item").forEach((el) => {
+        const pageIndex = parseInt(el.dataset.pageIndex, 10);
+        const page = diaryState.pages[pageIndex];
+        if (!page) return;
+        const item = page.items.find((i) => i.id === el.id);
+        if (!item) return;
+        const textDiv = el.querySelector(".item-text-content");
+        if (textDiv && item.type === "text") {
+            item.content = textDiv.innerText;
+        }
+        const capDiv = el.querySelector(".photo-caption-text");
+        if (capDiv && item.type === "photo") {
+            item.caption = capDiv.innerText;
+        }
+    });
+}
+
 async function loadDiaryData() {
     let serverData = null;
     try {
-        const response = await fetch("/api/diary");
+        const response = await fetch(`/api/diary?t=${Date.now()}`, { cache: "no-store" });
         if (response.ok) {
             const json = await response.json();
             if (json.success && json.data && Array.isArray(json.data.pages) && json.data.pages.length > 0) {
@@ -1707,6 +1772,11 @@ async function loadDiaryData() {
 
     if (serverData) {
         diaryState = serverData;
+        try {
+            localStorage.setItem("love_diary_data", JSON.stringify(serverData));
+        } catch (lsErr) {
+            // Ignore localStorage quota errors; server file is primary permanent storage
+        }
     } else {
         try {
             const saved = localStorage.getItem("love_diary_data");
@@ -1727,11 +1797,14 @@ async function loadDiaryData() {
     if (typeof diaryState.currentPagePair !== "number") {
         diaryState.currentPagePair = 0;
     }
+    if (diaryState.currentPagePair >= Math.ceil(diaryState.pages.length / 2)) {
+        diaryState.currentPagePair = 0;
+    }
 
-    // Restore any Blobs from IndexedDB for reels and photos
+    // Restore any offline Blobs from IndexedDB if still present
     for (const page of diaryState.pages) {
         for (const item of page.items) {
-            if (item.mediaBlobKey) {
+            if (item.mediaBlobKey && (!item.src || item.src.startsWith("blob:"))) {
                 try {
                     const blob = await getMediaBlob(item.mediaBlobKey);
                     if (blob) {
@@ -1743,59 +1816,92 @@ async function loadDiaryData() {
             }
         }
     }
+
+    hasLoadedDiaryState = true;
 }
 
-function saveDiaryToStorage(showNotice = false) {
-    if (currentUserRole === "reader") {
-        console.warn("Reader cannot save changes.");
-        return;
-    }
+function pushDiaryToServer(payloadState, showNotice = false) {
+    const editorKey = sessionStorage.getItem("editor_key") || "Haarsh20";
+    pendingDiaryPayload = payloadState;
 
-    try {
-        const cleanState = JSON.parse(JSON.stringify(diaryState));
-        // Strip out large ephemeral object URLs to keep localStorage clean
-        cleanState.pages.forEach(page => {
-            page.items.forEach(item => {
-                if (item.type === "reel" && item.src && item.src.startsWith("blob:") && !item.mediaBlobKey) {
-                    // Ephemeral URL without key
-                }
-            });
-        });
-        localStorage.setItem("love_diary_data", JSON.stringify(cleanState));
-
-        // Sync with server API for multi-device support
-        const editorKey = sessionStorage.getItem("editor_key") || "";
-        fetch("/api/diary", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "x-editor-key": editorKey
-            },
-            body: JSON.stringify({ data: cleanState })
-        }).catch(err => {
-            console.warn("Server sync error:", err);
-        });
-
-        if (showNotice) {
-            showToastNotice("Saved to Memory Book! ❤️");
-        }
-    } catch (e) {
-        console.error("Could not save diary to storage:", e);
-        // Quota safety fallback: strip any long base64 strings so save always works
+    serverSaveQueue = serverSaveQueue.then(async () => {
         try {
-            const fallbackState = JSON.parse(JSON.stringify(diaryState));
-            fallbackState.pages.forEach(page => {
-                page.items.forEach(item => {
-                    if (item.src && item.src.length > 5000 && !item.mediaBlobKey) {
-                        item.src = "";
-                    }
-                });
+            const response = await fetch("/api/diary", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-editor-key": editorKey
+                },
+                body: JSON.stringify({ data: payloadState })
             });
-            localStorage.setItem("love_diary_data", JSON.stringify(fallbackState));
-        } catch (innerErr) {
-            console.error("Fallback storage save error:", innerErr);
+            const json = await response.json().catch(() => ({}));
+            if (!response.ok || !json.success) {
+                throw new Error(json.message || `Server error (${response.status})`);
+            }
+            if (pendingDiaryPayload === payloadState) {
+                pendingDiaryPayload = null;
+            }
+            if (showNotice) {
+                showToastNotice("Saved Permanently! ❤️");
+            }
+            return true;
+        } catch (err) {
+            console.error("Server sync error:", err);
+            if (showNotice) {
+                showToastNotice("⚠️ Server save failed! Make sure server is running.");
+            }
+            return false;
         }
+    });
+
+    return serverSaveQueue;
+}
+
+function saveDiaryToStorage(showNotice = false, immediate = false) {
+    if (currentUserRole !== "editor") {
+        if (currentUserRole === "reader") {
+            console.warn("Reader cannot save changes.");
+        }
+        return Promise.resolve(false);
     }
+
+    if (!hasLoadedDiaryState || !diaryState || !Array.isArray(diaryState.pages) || diaryState.pages.length === 0) {
+        return Promise.resolve(false);
+    }
+
+    syncEditableTextsFromDOM();
+
+    const cleanState = JSON.parse(JSON.stringify(diaryState));
+    // Always keep saved isReadMode false so saved content isn't confused with editor preview state
+    cleanState.isReadMode = false;
+
+    // 1. Try localStorage cache safely (NEVER let QuotaExceededError block server save!)
+    try {
+        localStorage.setItem("love_diary_data", JSON.stringify(cleanState));
+    } catch (lsErr) {
+        console.warn("localStorage quota exceeded (server storage will still persist):", lsErr);
+    }
+
+    // 2. Sync permanently to server (data/diary.json)
+    if (showNotice || immediate) {
+        if (saveDebounceTimer) {
+            clearTimeout(saveDebounceTimer);
+            saveDebounceTimer = null;
+        }
+        return pushDiaryToServer(cleanState, showNotice);
+    }
+
+    // Debounce rapid typing keystrokes so server writes stay clean & ordered
+    pendingDiaryPayload = cleanState;
+    if (saveDebounceTimer) {
+        clearTimeout(saveDebounceTimer);
+    }
+    return new Promise((resolve) => {
+        saveDebounceTimer = setTimeout(() => {
+            saveDebounceTimer = null;
+            pushDiaryToServer(cleanState, false).then(resolve);
+        }, 350);
+    });
 }
 
 function showToastNotice(msg) {
@@ -1837,10 +1943,16 @@ function openDiaryBook() {
         closedBook.classList.add("is-opening");
     }
 
-    // Play Romantic Background Music immediately on user click
-    playRomanticMusic();
+    // Ensure romantic-music.mp3 remains OFF while logged into Reader or Editor mode
+    stopMusicOnLogin();
 
-    setTimeout(() => {
+    // Refresh latest saved diary from server so Reader always sees Editor's latest updates
+    const refreshPromise = (currentUserRole === "reader" || !saveDebounceTimer)
+        ? loadDiaryData().catch(() => {})
+        : Promise.resolve();
+
+    setTimeout(async () => {
+        await refreshPromise;
         if (closedWrapper) closedWrapper.classList.add("hidden");
         if (openWrapper) {
             openWrapper.classList.remove("hidden");
@@ -1852,6 +1964,10 @@ function openDiaryBook() {
 }
 
 function closeDiaryBook() {
+    if (currentUserRole === "editor" && saveDebounceTimer !== null) {
+        saveDiaryToStorage(false, true);
+    }
+
     const closedWrapper = document.getElementById("closedDiaryWrapper");
     const openWrapper = document.getElementById("openDiaryWrapper");
 
@@ -2036,7 +2152,9 @@ function flipPage(direction) {
     if (!spread || !leftPageEl || !rightPageEl) {
         diaryState.currentPagePair = targetPair;
         renderCurrentPages();
-        saveDiaryToStorage();
+        if (currentUserRole === "editor" && saveDebounceTimer !== null) {
+            saveDiaryToStorage(false, true);
+        }
         isPageFlipping = false;
         return;
     }
@@ -2125,7 +2243,9 @@ function flipPage(direction) {
         leaf.remove();
         castShadow.remove();
 
-        saveDiaryToStorage();
+        if (currentUserRole === "editor" && saveDebounceTimer !== null) {
+            saveDiaryToStorage(false, true);
+        }
         isPageFlipping = false;
 
         // Keep reels paused by default; user clicks to play
@@ -2147,8 +2267,7 @@ function addNewPagePair() {
     // Flip to new page pair
     diaryState.currentPagePair = Math.floor((p1 - 1) / 2);
     renderCurrentPages();
-    saveDiaryToStorage(true);
-    showToastNotice(`New blank pages (${p1} & ${p2}) added! ✨`);
+    saveDiaryToStorage(true, true);
 }
 
 function deleteCurrentPagePair() {
@@ -2174,7 +2293,7 @@ function deleteCurrentPagePair() {
     }
 
     renderCurrentPages();
-    saveDiaryToStorage(true);
+    saveDiaryToStorage(true, true);
 }
 
 function toggleReadingMode() {
@@ -2216,7 +2335,6 @@ function toggleReadingMode() {
         showToastNotice("✨ Decorate Mode Active! (Edit text, stickers, reels & photos)");
     }
     renderCurrentPages();
-    saveDiaryToStorage();
 }
 
 
@@ -2256,6 +2374,10 @@ function createDiaryItemElement(item, side, pageIndex) {
                 item.content = textDiv.innerText;
                 saveDiaryToStorage();
             });
+            textDiv.addEventListener("blur", () => {
+                item.content = textDiv.innerText;
+                saveDiaryToStorage(false, true);
+            });
         }
         el.appendChild(textDiv);
     } else if (item.type === "photo") {
@@ -2281,6 +2403,10 @@ function createDiaryItemElement(item, side, pageIndex) {
                 cap.addEventListener("input", () => {
                     item.caption = cap.innerText;
                     saveDiaryToStorage();
+                });
+                cap.addEventListener("blur", () => {
+                    item.caption = cap.innerText;
+                    saveDiaryToStorage(false, true);
                 });
             }
             photoWrap.appendChild(cap);
@@ -2421,7 +2547,7 @@ function createDiaryItemElement(item, side, pageIndex) {
             e.stopPropagation();
             item.zIndex = (item.zIndex || 2) + 1;
             el.style.zIndex = item.zIndex;
-            saveDiaryToStorage();
+            saveDiaryToStorage(false, true);
         };
         quickBar.appendChild(fwdBtn);
 
@@ -2433,7 +2559,7 @@ function createDiaryItemElement(item, side, pageIndex) {
             e.stopPropagation();
             item.zIndex = Math.max(1, (item.zIndex || 2) - 1);
             el.style.zIndex = item.zIndex;
-            saveDiaryToStorage();
+            saveDiaryToStorage(false, true);
         };
         quickBar.appendChild(bwdBtn);
 
@@ -2559,12 +2685,15 @@ function handlePointerMove(e) {
 }
 
 function handlePointerUp() {
+    const movedOrResized = isDragging || isResizing;
     isDragging = false;
     isResizing = false;
     currentResizeHandle = null;
     window.removeEventListener("pointermove", handlePointerMove);
     window.removeEventListener("pointerup", handlePointerUp);
-    saveDiaryToStorage();
+    if (movedOrResized) {
+        saveDiaryToStorage(false, true);
+    }
 }
 
 function selectItem(el) {
@@ -2588,7 +2717,7 @@ function deleteDiaryItem(itemId, pageIndex) {
     if (page) {
         page.items = page.items.filter(i => i.id !== itemId);
         renderCurrentPages();
-        saveDiaryToStorage();
+        saveDiaryToStorage(true, true);
     }
 }
 
@@ -2682,7 +2811,7 @@ function setupModals() {
 
             diaryState.pages[targetPageIndex].items.push(newItem);
             renderCurrentPages();
-            saveDiaryToStorage(true);
+            saveDiaryToStorage(true, true);
             closeModal("textModal");
             document.getElementById("modalTextInput").value = "";
         });
@@ -2695,19 +2824,40 @@ function setupModals() {
     const photoPlaceholder = document.getElementById("photoPlaceholderText");
 
     let currentPhotoSrc = "";
+    let pendingPhotoUpload = null;
 
     if (photoFile) {
         photoFile.addEventListener("change", (e) => {
             const file = e.target.files[0];
             if (file) {
-                const reader = new FileReader();
-                reader.onload = (re) => {
-                    currentPhotoSrc = re.target.result;
-                    photoPreview.src = currentPhotoSrc;
-                    photoPreview.classList.remove("hidden");
-                    if (photoPlaceholder) photoPlaceholder.classList.add("hidden");
-                };
-                reader.readAsDataURL(file);
+                // Instant preview while uploading permanently to server
+                const tempPreviewUrl = URL.createObjectURL(file);
+                currentPhotoSrc = tempPreviewUrl;
+                photoPreview.src = tempPreviewUrl;
+                photoPreview.classList.remove("hidden");
+                if (photoPlaceholder) photoPlaceholder.classList.add("hidden");
+
+                pendingPhotoUpload = uploadMediaToServer(file)
+                    .then((permanentUrl) => {
+                        currentPhotoSrc = permanentUrl;
+                        photoPreview.src = permanentUrl;
+                        return permanentUrl;
+                    })
+                    .catch((err) => {
+                        console.warn("Server photo upload failed, falling back to DataURL:", err);
+                        return new Promise((resolve) => {
+                            const reader = new FileReader();
+                            reader.onload = (re) => {
+                                currentPhotoSrc = re.target.result;
+                                photoPreview.src = currentPhotoSrc;
+                                resolve(currentPhotoSrc);
+                            };
+                            reader.readAsDataURL(file);
+                        });
+                    })
+                    .finally(() => {
+                        pendingPhotoUpload = null;
+                    });
             }
         });
     }
@@ -2716,6 +2866,7 @@ function setupModals() {
         photoUrl.addEventListener("input", () => {
             const val = photoUrl.value.trim();
             if (val) {
+                pendingPhotoUpload = null;
                 currentPhotoSrc = val;
                 photoPreview.src = currentPhotoSrc;
                 photoPreview.classList.remove("hidden");
@@ -2742,11 +2893,29 @@ function setupModals() {
 
     const addPhotoSubmit = document.getElementById("modalAddPhotoSubmit");
     if (addPhotoSubmit) {
-        addPhotoSubmit.addEventListener("click", () => {
-            if (!currentPhotoSrc) {
+        addPhotoSubmit.addEventListener("click", async () => {
+            if (!currentPhotoSrc && !pendingPhotoUpload) {
                 alert("Please select a photo file or enter an image link! 📸");
                 return;
             }
+            const origText = addPhotoSubmit.textContent;
+            addPhotoSubmit.disabled = true;
+            addPhotoSubmit.textContent = "Uploading & Saving... ⏳";
+
+            try {
+                if (pendingPhotoUpload) {
+                    await pendingPhotoUpload;
+                }
+            } finally {
+                addPhotoSubmit.disabled = false;
+                addPhotoSubmit.textContent = origText;
+            }
+
+            if (!currentPhotoSrc) {
+                alert("Could not load photo. Please try again! 📸");
+                return;
+            }
+
             const selectedRadio = document.querySelector("input[name='frameChoice']:checked");
             const frame = selectedRadio ? selectedRadio.value : "frame-none";
             const caption = document.getElementById("modalPhotoCaption").value.trim();
@@ -2774,12 +2943,12 @@ function setupModals() {
 
             diaryState.pages[targetPageIndex].items.push(newItem);
             renderCurrentPages();
-            saveDiaryToStorage(true);
+            await saveDiaryToStorage(true, true);
             closeModal("photoModal");
-            showToastNotice("Photo added to page! 🖼️");
 
             // Reset modal
             currentPhotoSrc = "";
+            if (photoFile) photoFile.value = "";
             photoPreview.src = "";
             photoPreview.classList.add("hidden");
             if (photoPlaceholder) photoPlaceholder.classList.remove("hidden");
@@ -2809,6 +2978,7 @@ function setupModals() {
 
     let currentReelSrc = ROMANTIC_PRESET_REELS.sparkle.src; // Default to romantic sample preset
     let currentReelBlobKey = null;
+    let pendingReelUpload = null;
 
     function updateModalReelPreview(src) {
         if (!src) {
@@ -2862,19 +3032,36 @@ function setupModals() {
     });
 
     if (reelFile) {
-        reelFile.addEventListener("change", async (e) => {
+        reelFile.addEventListener("change", (e) => {
             const file = e.target.files[0];
             if (file) {
-                // Save to IndexedDB to eliminate 5MB localStorage crash
-                const blobKey = `reel_blob_${Date.now()}`;
-                await saveMediaBlob(blobKey, file);
-                currentReelBlobKey = blobKey;
-                currentReelSrc = URL.createObjectURL(file);
+                const tempUrl = URL.createObjectURL(file);
+                currentReelSrc = tempUrl;
+                currentReelBlobKey = null;
 
                 document.querySelectorAll(".preset-reel-btn").forEach(b => b.classList.remove("active"));
                 if (reelUrl) reelUrl.value = "";
                 updateModalReelPreview(currentReelSrc);
-                showToastNotice("Reel video loaded! 📱");
+                showToastNotice("Uploading reel permanently... ⏳");
+
+                pendingReelUpload = uploadMediaToServer(file)
+                    .then((permanentUrl) => {
+                        currentReelSrc = permanentUrl;
+                        currentReelBlobKey = null;
+                        showToastNotice("Reel uploaded permanently! 📱");
+                        return permanentUrl;
+                    })
+                    .catch(async (err) => {
+                        console.warn("Server reel upload failed, falling back to IndexedDB:", err);
+                        const blobKey = `reel_blob_${Date.now()}`;
+                        await saveMediaBlob(blobKey, file);
+                        currentReelBlobKey = blobKey;
+                        showToastNotice("⚠️ Offline mode: Reel saved locally only");
+                        return tempUrl;
+                    })
+                    .finally(() => {
+                        pendingReelUpload = null;
+                    });
             }
         });
     }
@@ -2883,6 +3070,7 @@ function setupModals() {
         reelUrl.addEventListener("input", () => {
             const val = reelUrl.value.trim();
             if (val) {
+                pendingReelUpload = null;
                 currentReelSrc = val;
                 currentReelBlobKey = null;
                 document.querySelectorAll(".preset-reel-btn").forEach(b => b.classList.remove("active"));
@@ -2893,10 +3081,24 @@ function setupModals() {
 
     const addReelSubmit = document.getElementById("modalAddReelSubmit");
     if (addReelSubmit) {
-        addReelSubmit.addEventListener("click", () => {
-            if (!currentReelSrc) {
+        addReelSubmit.addEventListener("click", async () => {
+            if (!currentReelSrc && !pendingReelUpload) {
                 currentReelSrc = ROMANTIC_PRESET_REELS.sparkle.src;
             }
+
+            const origText = addReelSubmit.textContent;
+            addReelSubmit.disabled = true;
+            addReelSubmit.textContent = "Uploading & Saving Reel... ⏳";
+
+            try {
+                if (pendingReelUpload) {
+                    await pendingReelUpload;
+                }
+            } finally {
+                addReelSubmit.disabled = false;
+                addReelSubmit.textContent = origText;
+            }
+
             const autoplay = document.getElementById("modalReelAutoplay").checked;
             const loop = document.getElementById("modalReelLoop").checked;
             const targetSide = document.getElementById("modalReelPageTarget").value;
@@ -2923,13 +3125,13 @@ function setupModals() {
 
             diaryState.pages[targetPageIndex].items.push(newItem);
             renderCurrentPages();
-            saveDiaryToStorage(true);
+            await saveDiaryToStorage(true, true);
             closeModal("reelModal");
-            showToastNotice("Mobile Reel added to page! 🎬");
 
             // Reset modal state
             currentReelSrc = ROMANTIC_PRESET_REELS.sparkle.src;
             currentReelBlobKey = null;
+            if (reelFile) reelFile.value = "";
             if (reelUrl) reelUrl.value = "";
             document.querySelectorAll(".preset-reel-btn").forEach((b, idx) => {
                 if (idx === 0) b.classList.add("active");
@@ -2991,7 +3193,7 @@ function setupStickerPicker() {
 
             diaryState.pages[targetPageIndex].items.push(newItem);
             renderCurrentPages();
-            saveDiaryToStorage(true);
+            saveDiaryToStorage(true, true);
             closeModal("stickerModal");
         };
         grid.appendChild(btn);
@@ -3054,7 +3256,9 @@ function setupDiaryListeners() {
                 if (!isNaN(pNum) && pNum >= 1 && pNum <= maxPages) {
                     diaryState.currentPagePair = Math.floor((pNum - 1) / 2);
                     renderCurrentPages();
-                    saveDiaryToStorage();
+                    if (currentUserRole === "editor" && saveDebounceTimer !== null) {
+                        saveDiaryToStorage(false, true);
+                    }
                 }
             }
         });
@@ -3067,8 +3271,33 @@ function setupDiaryListeners() {
     document.getElementById("toolAddStickerBtn")?.addEventListener("click", () => openModal("stickerModal"));
     document.getElementById("toolFrameDecorBtn")?.addEventListener("click", () => openModal("frameDecoratorModal"));
     document.getElementById("toolAddPageBtn")?.addEventListener("click", addNewPagePair);
-    document.getElementById("toolSaveBtn")?.addEventListener("click", () => saveDiaryToStorage(true));
+    document.getElementById("toolSaveBtn")?.addEventListener("click", () => saveDiaryToStorage(true, true));
     document.getElementById("toolDeletePageBtn")?.addEventListener("click", deleteCurrentPagePair);
+
+    // Flush any unsaved typing immediately if Editor closes/refreshes browser tab
+    window.addEventListener("beforeunload", () => {
+        if (currentUserRole === "editor" && hasLoadedDiaryState && (saveDebounceTimer !== null || pendingDiaryPayload)) {
+            if (saveDebounceTimer) {
+                clearTimeout(saveDebounceTimer);
+                saveDebounceTimer = null;
+            }
+            syncEditableTextsFromDOM();
+            const cleanState = JSON.parse(JSON.stringify(diaryState));
+            cleanState.isReadMode = false;
+            const editorKey = sessionStorage.getItem("editor_key") || "Haarsh20";
+            try {
+                fetch("/api/diary", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-editor-key": editorKey
+                    },
+                    body: JSON.stringify({ data: cleanState }),
+                    keepalive: true
+                });
+            } catch (e) {}
+        }
+    });
 
     // Music buttons
     document.getElementById("musicToggleBtn")?.addEventListener("click", toggleMusic);
@@ -3115,8 +3344,36 @@ function updateAmbientBadge(isPlaying) {
     }
 }
 
+let autoplayCleanupFn = null;
+
+function stopMusicOnLogin() {
+    isMusicPlaying = false;
+    stopRomanticSynth();
+    if (typeof autoplayCleanupFn === "function") {
+        autoplayCleanupFn();
+        autoplayCleanupFn = null;
+    }
+    const audioEl = document.getElementById("bgMusicAudio");
+    if (audioEl) {
+        audioEl.pause();
+        try {
+            audioEl.currentTime = 0;
+        } catch (e) {}
+        audioEl.muted = true;
+    }
+    updateAmbientBadge(false);
+    updateMusicDiscState();
+}
+
 function attemptAutoplay(audioEl) {
-    if (!audioEl) return;
+    // Only play romantic-music.mp3 when NOT logged in! Once Reader or Editor logs in, MP3 stays OFF.
+    if (!audioEl || currentUserRole !== null) return;
+
+    if (typeof autoplayCleanupFn === "function") {
+        autoplayCleanupFn();
+        autoplayCleanupFn = null;
+    }
+
     audioEl.volume = 1.0;
     audioEl.loop = true;
 
@@ -3127,12 +3384,18 @@ function attemptAutoplay(audioEl) {
     if (playPromise !== undefined) {
         playPromise
             .then(() => {
+                if (currentUserRole !== null) {
+                    stopMusicOnLogin();
+                    return;
+                }
                 isMusicPlaying = true;
                 currentMusicType = "audio";
                 updateMusicDiscState();
                 updateAmbientBadge(true);
             })
             .catch(() => {
+                if (currentUserRole !== null) return;
+
                 // 2. If browser autoplay policy blocks unmuted audio on load,
                 // start playing muted immediately so stream buffers with zero delay:
                 audioEl.muted = true;
@@ -3145,21 +3408,35 @@ function attemptAutoplay(audioEl) {
                     "keydown", "scroll", "wheel", "focus"
                 ];
 
+                const removeListeners = () => {
+                    triggerEvents.forEach(ev => {
+                        window.removeEventListener(ev, activateSound, true);
+                        document.removeEventListener(ev, activateSound, true);
+                    });
+                    autoplayCleanupFn = null;
+                };
+
                 const activateSound = () => {
+                    removeListeners();
+                    if (currentUserRole !== null) {
+                        stopMusicOnLogin();
+                        return;
+                    }
                     audioEl.muted = false;
                     audioEl.volume = 1.0;
                     audioEl.play().then(() => {
+                        if (currentUserRole !== null) {
+                            stopMusicOnLogin();
+                            return;
+                        }
                         isMusicPlaying = true;
                         currentMusicType = "audio";
                         updateMusicDiscState();
                         updateAmbientBadge(true);
                     }).catch(err => console.log("Audio unlock retry:", err));
-
-                    triggerEvents.forEach(ev => {
-                        window.removeEventListener(ev, activateSound, true);
-                        document.removeEventListener(ev, activateSound, true);
-                    });
                 };
+
+                autoplayCleanupFn = removeListeners;
 
                 triggerEvents.forEach(ev => {
                     window.addEventListener(ev, activateSound, { passive: true, capture: true });
@@ -3180,11 +3457,19 @@ function setupAudioSystem() {
         audioEl.loop = true;
 
         audioEl.addEventListener("ended", () => {
+            if (currentUserRole !== null) {
+                stopMusicOnLogin();
+                return;
+            }
             audioEl.currentTime = 0;
             audioEl.play().catch(() => {});
         });
 
         audioEl.addEventListener("play", () => {
+            if (currentUserRole !== null) {
+                stopMusicOnLogin();
+                return;
+            }
             isMusicPlaying = true;
             updateAmbientBadge(true);
             updateMusicDiscState();
@@ -3201,6 +3486,7 @@ function setupAudioSystem() {
         const ambientBadge = document.getElementById("ambientMusicBadge");
         if (ambientBadge) {
             ambientBadge.addEventListener("click", () => {
+                if (currentUserRole !== null) return;
                 if (audioEl.paused) {
                     audioEl.volume = 1.0;
                     audioEl.muted = false;
@@ -3219,7 +3505,11 @@ function setupAudioSystem() {
             });
         }
 
-        attemptAutoplay(audioEl);
+        if (currentUserRole === null) {
+            attemptAutoplay(audioEl);
+        } else {
+            stopMusicOnLogin();
+        }
     }
 
     // Custom music file input
@@ -3341,6 +3631,11 @@ function playCustomAudioSrcOld(src) {
 }
 
 function playRomanticMusic() {
+    // Only play romantic-music.mp3 when user is NOT logged in
+    if (currentUserRole !== null) {
+        stopMusicOnLogin();
+        return;
+    }
     if (currentMusicType === "audio") {
         const audioEl = document.getElementById("bgMusicAudio");
         if (audioEl && audioEl.src) {

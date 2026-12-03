@@ -7,9 +7,94 @@ const fs = require("fs");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Persistence directory & Permanent Media Uploads directory
+const DATA_DIR = path.join(__dirname, "data");
+const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
+const DIARY_FILE = path.join(DATA_DIR, "diary.json");
+const BACKUP_FILE = path.join(DATA_DIR, "diary.backup.json");
+const TEMP_FILE = path.join(DATA_DIR, "diary.json.tmp");
+
+[DATA_DIR, UPLOADS_DIR].forEach((dir) => {
+    if (!fs.existsSync(dir)) {
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+        } catch (e) {
+            console.warn("Could not create directory:", dir, e);
+        }
+    }
+});
+
+function isValidEditorKey(key) {
+    if (!key) return false;
+    const adminPassword = (process.env.ADMIN_PASSWORD || process.env.SECRET_PASSWORD || "Haarsh20").toLowerCase();
+    const validEditors = [adminPassword, "haarsh20", "harsh20", "harssh20"];
+    return validEditors.includes(String(key).trim().toLowerCase());
+}
+
+// Permanent Media Upload Route (Registered BEFORE express.json so raw binary files up to 200MB work cleanly)
+app.post("/api/upload", express.raw({ type: "*/*", limit: "200mb" }), (req, res) => {
+    const editorKey = req.headers["x-editor-key"];
+    if (!isValidEditorKey(editorKey)) {
+        return res.status(403).json({
+            success: false,
+            message: "Forbidden: Only Editor can upload media."
+        });
+    }
+
+    if (!req.body || !Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({
+            success: false,
+            message: "No file data received."
+        });
+    }
+
+    let origName = "media";
+    try {
+        origName = decodeURIComponent(String(req.headers["x-file-name"] || "media"));
+    } catch (e) {
+        origName = String(req.headers["x-file-name"] || "media");
+    }
+
+    const mime = String(req.headers["content-type"] || "").toLowerCase();
+    let ext = path.extname(origName).toLowerCase().replace(/[^.a-z0-9]/g, "");
+    if (!ext) {
+        if (mime.includes("png")) ext = ".png";
+        else if (mime.includes("webp")) ext = ".webp";
+        else if (mime.includes("gif")) ext = ".gif";
+        else if (mime.includes("jpeg") || mime.includes("jpg")) ext = ".jpg";
+        else if (mime.includes("webm")) ext = ".webm";
+        else if (mime.includes("quicktime")) ext = ".mov";
+        else if (mime.includes("mp4")) ext = ".mp4";
+        else ext = ".bin";
+    }
+
+    const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const filename = `media-${uniqueId}${ext}`;
+    const destPath = path.join(UPLOADS_DIR, filename);
+
+    try {
+        fs.writeFileSync(destPath, req.body);
+        return res.json({
+            success: true,
+            url: `/uploads/${filename}`,
+            filename: filename,
+            size: req.body.length
+        });
+    } catch (err) {
+        console.error("Failed to save uploaded media:", err);
+        return res.status(500).json({
+            success: false,
+            message: "Could not save media file to server"
+        });
+    }
+});
+
 // Allow larger payload for saving photos/diary content
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+// Serve permanently uploaded photos & reels
+app.use("/uploads", express.static(UPLOADS_DIR, { maxAge: "365d" }));
 
 // 🎵 Sync and serve user uploaded MP3 romantic music
 const uploadedAudioPath = "C:/Users/Harssh Acharya/.gemini/antigravity/brain/434b40c7-37b4-4f3f-9c62-07367e887961/.user_uploaded/uploaded_media_1793601551832.mp3";
@@ -43,18 +128,6 @@ app.get("/romantic-music.mp3", (req, res) => {
 // Serve public folder
 app.use(express.static(path.join(__dirname, "public")));
 
-// Persistence directory
-const DATA_DIR = path.join(__dirname, "data");
-const DIARY_FILE = path.join(DATA_DIR, "diary.json");
-
-if (!fs.existsSync(DATA_DIR)) {
-    try {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-    } catch (e) {
-        console.warn("Could not create data directory:", e);
-    }
-}
-
 // Password checking API with dual accounts
 app.post("/api/unlock", (req, res) => {
     const enteredPassword = req.body.password;
@@ -62,13 +135,11 @@ app.post("/api/unlock", (req, res) => {
         return res.status(400).json({ success: false, message: "Password required" });
     }
 
-    const adminPassword = (process.env.ADMIN_PASSWORD || process.env.SECRET_PASSWORD || "Haarsh20").toLowerCase();
     const readerPassword = (process.env.READER_PASSWORD || "sanu16").toLowerCase();
     const clean = String(enteredPassword).trim().toLowerCase();
 
     // 1. Check Editor / Admin Password (Haarsh20 / Harsh20 / Harssh20)
-    const validEditors = [adminPassword, "haarsh20", "harsh20", "harssh20"];
-    if (validEditors.includes(clean)) {
+    if (isValidEditorKey(clean)) {
         return res.json({
             success: true,
             role: "editor",
@@ -92,19 +163,47 @@ app.post("/api/unlock", (req, res) => {
     });
 });
 
-// GET Diary Data
+// Helper to safely read JSON file
+function readDiaryJsonSafe(filePath) {
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, "utf-8");
+    if (!raw || !raw.trim()) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+        return parsed;
+    }
+    return null;
+}
+
+// GET Diary Data (Never cached so Reader always sees latest Editor saves)
 app.get("/api/diary", (req, res) => {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
     try {
-        if (fs.existsSync(DIARY_FILE)) {
-            const content = fs.readFileSync(DIARY_FILE, "utf-8");
-            return res.json({
-                success: true,
-                data: JSON.parse(content)
-            });
+        let data = null;
+        try {
+            data = readDiaryJsonSafe(DIARY_FILE);
+        } catch (primaryErr) {
+            console.warn("Primary diary.json read failed, trying backup:", primaryErr);
         }
+
+        if (!data) {
+            try {
+                data = readDiaryJsonSafe(BACKUP_FILE);
+                if (data) {
+                    // Restore primary file from backup automatically
+                    fs.writeFileSync(DIARY_FILE, JSON.stringify(data, null, 2), "utf-8");
+                }
+            } catch (backupErr) {
+                console.warn("Backup diary read failed:", backupErr);
+            }
+        }
+
         return res.json({
             success: true,
-            data: null
+            data: data
         });
     } catch (err) {
         console.error("Failed to read diary file:", err);
@@ -115,13 +214,10 @@ app.get("/api/diary", (req, res) => {
     }
 });
 
-// POST Diary Data (Editor only)
+// POST Diary Data (Editor only - atomic write + automatic backup for 10+ year persistence)
 app.post("/api/diary", (req, res) => {
     const editorKey = req.headers["x-editor-key"] || req.body.editorKey;
-    const adminPassword = (process.env.ADMIN_PASSWORD || process.env.SECRET_PASSWORD || "Haarsh20").toLowerCase();
-    const validEditors = [adminPassword, "haarsh20", "harsh20", "harssh20"];
-
-    if (!editorKey || !validEditors.includes(String(editorKey).trim().toLowerCase())) {
+    if (!isValidEditorKey(editorKey)) {
         return res.status(403).json({
             success: false,
             message: "Forbidden: Only Editor can save diary changes."
@@ -129,18 +225,35 @@ app.post("/api/diary", (req, res) => {
     }
 
     const diaryData = req.body.data || req.body;
-    if (!diaryData) {
+    if (!diaryData || !Array.isArray(diaryData.pages) || diaryData.pages.length === 0) {
         return res.status(400).json({
             success: false,
-            message: "No diary data provided"
+            message: "Invalid or empty diary data rejected to protect existing memories."
         });
     }
 
     try {
-        fs.writeFileSync(DIARY_FILE, JSON.stringify(diaryData, null, 2), "utf-8");
+        const serialized = JSON.stringify(diaryData, null, 2);
+
+        // Keep safe backup of previous saved version before replacing
+        if (fs.existsSync(DIARY_FILE)) {
+            try {
+                const prev = fs.readFileSync(DIARY_FILE, "utf-8");
+                if (prev && prev.trim().length > 10) {
+                    fs.writeFileSync(BACKUP_FILE, prev, "utf-8");
+                }
+            } catch (bakErr) {
+                console.warn("Backup snapshot warning:", bakErr);
+            }
+        }
+
+        // Atomic write via temp file so crash/disconnect can never corrupt diary.json
+        fs.writeFileSync(TEMP_FILE, serialized, "utf-8");
+        fs.renameSync(TEMP_FILE, DIARY_FILE);
+
         return res.json({
             success: true,
-            message: "Diary saved to server successfully! ❤️"
+            message: "Diary saved permanently to server! ❤️"
         });
     } catch (err) {
         console.error("Failed to write diary file:", err);
