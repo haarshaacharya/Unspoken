@@ -180,6 +180,10 @@
       pointer-events: auto;
     }
 
+    .water-reel-toggle:active {
+      transform: translate(-50%, -50%) scale(1);
+    }
+
     .water-reel-index {
       position: absolute;
       top: 14px;
@@ -198,6 +202,8 @@
     .water-reel-nav {
       position: fixed;
       top: 50%;
+      left: auto;
+      right: auto;
       z-index: 21;
       width: 48px;
       height: 48px;
@@ -209,14 +215,18 @@
       font-size: 24px;
       cursor: pointer;
       transform: translateY(-50%);
+      touch-action: manipulation;
+      isolation: isolate;
     }
 
     .water-reel-prev {
       left: 18px;
+      right: auto;
     }
 
     .water-reel-next {
       right: 18px;
+      left: auto;
     }
 
     .water-reel-modal {
@@ -341,7 +351,7 @@
     .water-close:active,
     .water-add-reel:active,
     .water-reel-nav:active {
-      transform: scale(0.94);
+      transform: translateY(-50%);
     }
 
     .water-reel-actions button:focus-visible,
@@ -1243,20 +1253,28 @@
       function goToReel(index) {
         if (reels.length === 0) return;
         const target = Math.max(0, Math.min(index, reels.length - 1));
-        track.scrollTo({
-          left: target * track.clientWidth,
-          behavior: "smooth"
-        });
+        if (target === currentIndex) return;
+        const targetLeft = target * track.clientWidth;
+        track.style.scrollBehavior = "smooth";
+        track.scrollTo({ left: targetLeft, behavior: "smooth" });
         activateReel(target);
       }
 
-      document.getElementById("waterPrevReelBtn").addEventListener("click", () => {
+      document.getElementById("waterPrevReelBtn").addEventListener("click", (event) => {
+        event.preventDefault();
         goToReel(currentIndex - 1);
       });
 
-      document.getElementById("waterNextReelBtn").addEventListener("click", () => {
+      document.getElementById("waterNextReelBtn").addEventListener("click", (event) => {
+        event.preventDefault();
         goToReel(currentIndex + 1);
       });
+
+      track.addEventListener("wheel", (event) => {
+        if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+        event.preventDefault();
+        goToReel(currentIndex + (event.deltaX > 0 ? 1 : -1));
+      }, { passive: false });
 
       let scrollFrame = null;
       let advanceTimer = null;
@@ -1330,6 +1348,87 @@
           }
         });
       }
+
+      function pauseActiveReel() {
+        if (advanceTimer) {
+          clearTimeout(advanceTimer);
+          advanceTimer = null;
+        }
+        const activeSlide = track.querySelectorAll(".water-reel-slide")[currentIndex];
+        if (!activeSlide) return;
+
+        const video = activeSlide.querySelector("video");
+        const song = activeSlide.querySelector("audio");
+        const iframe = activeSlide.querySelector("iframe");
+        if (video) {
+          video.pause();
+          video.muted = true;
+        }
+        if (song) {
+          song.pause();
+          song.muted = true;
+        }
+        if (iframe) {
+          iframe.dataset.muted = "true";
+          iframe.contentWindow.postMessage(JSON.stringify({
+            event: "command",
+            func: "pauseVideo",
+            args: []
+          }), "https://www.youtube-nocookie.com");
+          iframe.contentWindow.postMessage(JSON.stringify({
+            event: "command",
+            func: "mute",
+            args: []
+          }), "https://www.youtube-nocookie.com");
+        }
+      }
+
+      function resumeActiveReel() {
+        if (document.hidden || !document.hasFocus()) return;
+        const activeSlide = track.querySelectorAll(".water-reel-slide")[currentIndex];
+        if (!activeSlide) return;
+
+        const video = activeSlide.querySelector("video");
+        const song = activeSlide.querySelector("audio");
+        const iframe = activeSlide.querySelector("iframe");
+        if (video) {
+          video.muted = video.dataset.hasSong === "true" || !soundEnabled;
+          video.play().catch(() => {});
+        }
+        if (song) {
+          song.muted = !soundEnabled;
+          song.play().catch(() => {});
+        }
+        if (iframe) {
+          iframe.dataset.muted = soundEnabled ? "false" : "true";
+          iframe.contentWindow.postMessage(JSON.stringify({
+            event: "command",
+            func: "playVideo",
+            args: []
+          }), "https://www.youtube-nocookie.com");
+          iframe.contentWindow.postMessage(JSON.stringify({
+            event: "command",
+            func: soundEnabled ? "unMute" : "mute",
+            args: []
+          }), "https://www.youtube-nocookie.com");
+        }
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          pauseActiveReel();
+        } else {
+          resumeActiveReel();
+        }
+      });
+
+      window.addEventListener("blur", pauseActiveReel);
+      window.addEventListener("focus", resumeActiveReel);
+
+      document.addEventListener("pointerdown", () => {
+        if (document.hidden || !document.hasFocus()) return;
+        resumeActiveReel();
+      }, { capture: true });
 
       document.addEventListener("pointerdown", () => {
         const activeSlide = track.querySelectorAll(".water-reel-slide")[currentIndex];
