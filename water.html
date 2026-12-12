@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Circular Water Ripple Background</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    document.getElementById("waterPrevReelBtn").addEventListener("click", () => {
+      goToReel(Math.max(0, currentIndex - 1));
+    });
+
+    document.getElementById("waterNextReelBtn").addEventListener("click", () => {
+      goToReel(Math.min(reels.length - 1, currentIndex + 1));
+    });
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020912;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+    }
+
+    .water-close,
+    .water-add-reel {
+      position: fixed;
+      top: 18px;
+      z-index: 20;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-family: Poppins, Arial, sans-serif;
+      cursor: pointer;
+    }
+
+    .water-close {
+      left: 18px;
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 28px;
+      line-height: 1;
+    }
+
+    .water-add-reel {
+      right: 18px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .water-close:hover,
+    .water-add-reel:hover {
+      background: rgba(255, 42, 133, 0.92);
+    }
+
+    .water-reel-track {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
+      overscroll-behavior: contain;
+    }
+
+    .water-reel-track::-webkit-scrollbar {
+      display: none;
+    }
+
+    .water-reel-slide {
+      flex: 0 0 100%;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      background: transparent;
+    }
+
+    .water-reel-frame {
+      position: relative;
+      width: min(100%, 430px);
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.48);
+    }
+
+    .water-reel-video,
+    .water-reel-embed {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border: 0;
+      background: #000;
+    }
+
+    .water-reel-video {
+      object-fit: cover;
+    }
+
+    .water-reel-embed-crop {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .water-reel-embed {
+      clip-path: inset(72px 0 24% 0);
+    }
+
+    .water-reel-sound {
+      position: absolute;
+      right: 18px;
+      bottom: 74px;
+      z-index: 3;
+      width: 44px;
+      height: 44px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.68);
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .water-reel-nav {
+      position: fixed;
+      top: 50%;
+      z-index: 21;
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-size: 24px;
+      cursor: pointer;
+      transform: translateY(-50%);
+    }
+
+    .water-reel-prev {
+      left: 18px;
+    }
+
+    .water-reel-next {
+      right: 18px;
+    }
+
+    .water-reel-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(0, 0, 0, 0.72);
+    }
+
+    .water-reel-modal.hidden {
+      display: none;
+    }
+
+    .water-reel-card {
+      width: min(92vw, 440px);
+      padding: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 18px;
+      background: #12091a;
+      color: #fff;
+      font-family: Poppins, Arial, sans-serif;
+    }
+
+    .water-reel-card h2 {
+      margin-bottom: 18px;
+      font-size: 20px;
+    }
+
+    .water-reel-card label {
+      display: block;
+      margin-top: 14px;
+      font-size: 13px;
+    }
+
+    .water-reel-card input {
+      width: 100%;
+      margin-top: 7px;
+      padding: 11px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      outline: none;
+    }
+
+    .water-reel-card input[type="file"] {
+      padding: 8px;
+      background: transparent;
+    }
+
+    .water-reel-card select {
+      width: 100%;
+      margin-top: 7px;
+      padding: 11px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 10px;
+      background: #1d1028;
+      color: #fff;
+    }
+
+    .water-reel-range {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .water-reel-delete {
+      background: #dc2626 !important;
+    }
+
+    .water-reel-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .water-reel-actions button {
+      padding: 10px 14px;
+      border: 0;
+      border-radius: 999px;
+      background: #a855f7;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .water-reel-actions button:first-child {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    body.water-reader .water-add-reel,
+    body.water-reader .water-reel-sound {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <button id="waterCloseBtn" class="water-close" aria-label="Back to diary">&times;</button>
+  <button id="waterAddReelBtn" class="water-add-reel">➕ Add Reel</button>
+  <button id="waterPrevReelBtn" class="water-reel-nav water-reel-prev" aria-label="Previous reel">❮</button>
+  <button id="waterNextReelBtn" class="water-reel-nav water-reel-next" aria-label="Next reel">❯</button>
+  <main id="waterReelTrack" class="water-reel-track" aria-label="Reels"></main>
+
+  <div id="waterReelModal" class="water-reel-modal hidden" role="dialog" aria-modal="true">
+    <div class="water-reel-card">
+      <h2>🎬 Manage Reels</h2>
+      <label>Select Reel to Edit / Delete</label>
+      <select id="waterReelSelect">
+        <option value="">Add a new reel</option>
+      </select>
+      <label>Instagram Reel / YouTube Shorts / Direct Video URL</label>
+      <input id="waterReelUrl" type="text" placeholder="https://www.instagram.com/reel/...">
+      <label>Reel Image (choose from folder)</label>
+      <input id="waterReelImageFile" type="file" accept="image/*">
+      <label>Optional Song URL</label>
+      <input id="waterSongUrl" type="text" placeholder="https://example.com/song.mp3">
+      <button id="waterDetectSong" type="button" style="margin-top:8px;padding:8px 12px;border-radius:999px;border:0;background:#7c3aed;color:#fff;cursor:pointer;">Detect Song from Reel</button>
+      <label>Choose MP3 from folder</label>
+      <input id="waterSongFile" type="file" accept="audio/mpeg,audio/mp3,audio/*">
+      <div class="water-reel-range">
+        <div>
+          <label>Song Start (seconds)</label>
+          <input id="waterSongStart" type="number" min="0" step="1" value="0">
+        </div>
+        <div>
+          <label>Song End (seconds)</label>
+          <input id="waterSongEnd" type="number" min="0" step="1" value="0">
+        </div>
+      </div>
+      <div class="water-reel-actions">
+        <button id="waterCancelAdd" type="button">Cancel</button>
+        <button id="waterDeleteReel" class="water-reel-delete" type="button">Delete</button>
+        <button id="waterSaveReel" type="button">Save</button>
+        <button id="waterSubmitAdd" type="button">Add Reel</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("gl-canvas");
+      const gl = canvas.getContext("webgl", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: false
+      });
+
+      if (!gl) {
+        document.body.innerHTML = "<p style='color:white;padding:20px'>WebGL not supported</p>";
+        return;
+      }
+
+      const extFloat = gl.getExtension("OES_texture_float");
+      const extFloatLinear = gl.getExtension("OES_texture_float_linear");
+      const extHalfFloat = gl.getExtension("OES_texture_half_float");
+      const extHalfFloatLinear = gl.getExtension("OES_texture_half_float_linear");
+
+      const texType = extFloat
+        ? gl.FLOAT
+        : extHalfFloat
+        ? extHalfFloat.HALF_FLOAT_OES
+        : gl.UNSIGNED_BYTE;
+
+      const useLinear = (extFloat && extFloatLinear) || (extHalfFloat && extHalfFloatLinear);
+
+      const vertexShaderSrc = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = a_pos * 0.5 + 0.5;
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      // Exact physical circle in screen space (normalized by screen height)
+      const dropShaderSrc = `
+        precision highp float;
+        uniform sampler2D u_tex;
+        uniform vec2 u_center;
+        uniform float u_radius;
+        uniform float u_strength;
+        uniform float u_aspect;
+        uniform float u_ringMode;
+        varying vec2 v_uv;
+
+        void main() {
+          vec4 info = texture2D(u_tex, v_uv);
+
+          // Physical coordinates where height = 1.0 and width = u_aspect
+          vec2 pos = vec2(v_uv.x * u_aspect, v_uv.y);
+          vec2 center = vec2(u_center.x * u_aspect, u_center.y);
+          float dist = length(pos - center);
+
+          if (dist < u_radius) {
+            float t = dist / u_radius;
+            float env = 1.0 - t;
+            env = env * env * (3.0 - 2.0 * env);
+
+            float profile;
+            if (u_ringMode > 0.5) {
+              float crest = exp(-pow((t - 0.45) / 0.18, 2.0));
+              float dip = exp(-pow(t / 0.22, 2.0));
+              profile = (crest - dip * 0.7) * env;
+            } else {
+              float c = cos(t * 1.5707963);
+              profile = c * c;
+            }
+
+            info.r += profile * u_strength;
+          }
+
+          gl_FragColor = info;
+        }
+      `;
+
+      // Isotropic wave propagation scaled by aspect ratio
+      const updateShaderSrc = `
+        precision highp float;
+        uniform sampler2D u_tex;
+        uniform vec2 u_delta;
+        uniform float u_aspect;
+        varying vec2 v_uv;
+
+        void main() {
+          vec4 info = texture2D(u_tex, v_uv);
+
+          // Scale horizontal step relative to vertical step so wave speed is equal in X and Y
+          float invAspect = 1.0 / max(u_aspect, 0.001);
+          float dx = u_delta.x * invAspect;
+          float dy = u_delta.y;
+
+          float left  = texture2D(u_tex, vec2(clamp(v_uv.x - dx, 0.0, 1.0), v_uv.y)).r;
+          float right = texture2D(u_tex, vec2(clamp(v_uv.x + dx, 0.0, 1.0), v_uv.y)).r;
+          float down  = texture2D(u_tex, vec2(v_uv.x, clamp(v_uv.y - dy, 0.0, 1.0))).r;
+          float up    = texture2D(u_tex, vec2(v_uv.x, clamp(v_uv.y + dy, 0.0, 1.0))).r;
+
+          float avg = (left + right + down + up) * 0.25;
+
+          info.g += (avg - info.r) * 1.65;
+          info.g *= 0.989;
+          info.r += info.g;
+          info.r *= 0.9965;
+
+          gl_FragColor = info;
+        }
+      `;
+
+      // Physical surface normals in aspect-corrected space
+      const normalShaderSrc = `
+        precision highp float;
+        uniform sampler2D u_tex;
+        uniform vec2 u_delta;
+        uniform float u_aspect;
+        varying vec2 v_uv;
+
+        void main() {
+          vec4 info = texture2D(u_tex, v_uv);
+
+          float hR = texture2D(u_tex, vec2(clamp(v_uv.x + u_delta.x, 0.0, 1.0), v_uv.y)).r;
+          float hU = texture2D(u_tex, vec2(v_uv.x, clamp(v_uv.y + u_delta.y, 0.0, 1.0))).r;
+
+          vec3 dx = vec3(u_delta.x * u_aspect, hR - info.r, 0.0);
+          vec3 dy = vec3(0.0, hU - info.r, u_delta.y);
+          vec3 n = normalize(cross(dy, dx));
+
+          info.ba = n.xz;
+          gl_FragColor = info;
+        }
+      `;
+
+      // Water surface rendering with caustics, refraction, Fresnel reflection & specular glints
+      const renderShaderSrc = `
+        precision highp float;
+        uniform sampler2D u_water;
+        uniform float u_time;
+        uniform float u_aspect;
+        varying vec2 v_uv;
+
+        float causticPattern(vec2 p, float t) {
+          vec2 i = mod(p * 6.2831853, 6.2831853) - 250.0;
+          float c = 1.0;
+          float inten = 0.005;
+
+          for (int n = 0; n < 4; n++) {
+            float time = t * (1.0 - (3.5 / float(n + 1)));
+            i = p + vec2(
+              cos(time - i.x) + sin(time + i.y),
+              sin(time - i.y) + cos(time + i.x)
+            );
+            c += 1.0 / length(vec2(
+              p.x / (sin(i.x + time) / inten),
+              p.y / (cos(i.y + time) / inten)
+            ));
+          }
+          c /= 4.0;
+          c = 1.17 - pow(c, 1.4);
+          return pow(abs(c), 8.0);
+        }
+
+        vec3 underwaterBed(vec2 physUV, float t) {
+          float w1 = sin(physUV.x * 13.0 + sin(physUV.y * 8.5 + t * 0.22) * 1.3) * 0.5 + 0.5;
+          float w2 = cos(physUV.y * 15.0 - cos(physUV.x * 10.5 - t * 0.18) * 1.1) * 0.5 + 0.5;
+
+          vec3 deepTeal = vec3(0.014, 0.09, 0.16);
+          vec3 midAqua  = vec3(0.032, 0.22, 0.33);
+          vec3 sandTint = vec3(0.075, 0.275, 0.365);
+
+          vec3 baseCol = mix(deepTeal, midAqua, w1 * 0.65 + w2 * 0.35);
+          baseCol = mix(baseCol, sandTint, w1 * w2 * 0.42);
+
+          float c1 = causticPattern(physUV * 1.3 + vec2(t * 0.025, -t * 0.018), t * 0.6);
+          float c2 = causticPattern(physUV * 1.85 - vec2(t * 0.018, t * 0.022), t * 0.48 + 2.1);
+          float caustics = clamp(c1 * 0.72 + c2 * 0.52, 0.0, 1.35);
+
+          return baseCol + vec3(0.3, 0.8, 0.95) * caustics * 0.62;
+        }
+
+        void main() {
+          vec4 info = texture2D(u_water, v_uv);
+          vec3 normal = vec3(info.b, sqrt(max(0.0, 1.0 - dot(info.ba, info.ba))), info.a);
+
+          vec3 viewDir = normalize(vec3(0.0, 1.0, 0.16));
+          vec3 lightDir = normalize(vec3(-0.42, 0.84, -0.34));
+
+          vec2 physUV = vec2(v_uv.x * u_aspect, v_uv.y);
+          vec2 bend = normal.xz;
+
+          vec3 refractedColor;
+          refractedColor.r = underwaterBed(physUV + bend * 0.052, u_time).r;
+          refractedColor.g = underwaterBed(physUV + bend * 0.059, u_time).g;
+          refractedColor.b = underwaterBed(physUV + bend * 0.066, u_time).b;
+
+          float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.4);
+          fresnel = clamp(0.04 + fresnel * 0.82, 0.0, 0.9);
+
+          vec3 reflDir = reflect(-viewDir, normal);
+          float skyGrad = clamp(reflDir.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 skyReflection = mix(
+            vec3(0.02, 0.11, 0.21),
+            vec3(0.42, 0.78, 0.96),
+            pow(skyGrad, 1.6)
+          );
+
+          vec3 halfVec = normalize(lightDir + viewDir);
+          float specSharp = pow(max(dot(normal, halfVec), 0.0), 220.0);
+          float specSoft  = pow(max(dot(normal, halfVec), 0.0), 32.0);
+          vec3 specular = vec3(0.95, 0.99, 1.0) * (specSharp * 1.4 + specSoft * 0.14);
+
+          vec3 color = mix(refractedColor, skyReflection, fresnel) + specular;
+
+          vec2 edge = v_uv * (1.0 - v_uv.yx);
+          float vig = pow(edge.x * edge.y * 16.0, 0.18);
+          color *= mix(0.74, 1.0, vig);
+
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `;
+
+      function compileShader(type, src) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, src);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          console.error(gl.getShaderInfoLog(shader));
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+
+      function createProgram(vsSrc, fsSrc) {
+        const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+        const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          console.error(gl.getProgramInfoLog(prog));
+          return null;
+        }
+        return prog;
+      }
+
+      const dropProg = createProgram(vertexShaderSrc, dropShaderSrc);
+      const updateProg = createProgram(vertexShaderSrc, updateShaderSrc);
+      const normalProg = createProgram(vertexShaderSrc, normalShaderSrc);
+      const renderProg = createProgram(vertexShaderSrc, renderShaderSrc);
+
+      const quadBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+        gl.STATIC_DRAW
+      );
+
+      function bindQuad(prog) {
+        const loc = gl.getAttribLocation(prog, "a_pos");
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      }
+
+      const SIM_RES = 512;
+
+      function createSimTarget() {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, useLinear ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, useLinear ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SIM_RES, SIM_RES, 0, gl.RGBA, texType, null);
+
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+        return { tex, fbo };
+      }
+
+      let targetA = createSimTarget();
+      let targetB = createSimTarget();
+
+      function swapTargets() {
+        const tmp = targetA;
+        targetA = targetB;
+        targetB = tmp;
+      }
+
+      function getAspect() {
+        return canvas.width / Math.max(1, canvas.height);
+      }
+
+      function addDrop(xNorm, yNorm, radius = 0.035, strength = 0.04, isRing = false) {
+        gl.viewport(0, 0, SIM_RES, SIM_RES);
+        gl.useProgram(dropProg);
+        bindQuad(dropProg);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, targetA.tex);
+        gl.uniform1i(gl.getUniformLocation(dropProg, "u_tex"), 0);
+        gl.uniform2f(gl.getUniformLocation(dropProg, "u_center"), xNorm, yNorm);
+        gl.uniform1f(gl.getUniformLocation(dropProg, "u_radius"), radius);
+        gl.uniform1f(gl.getUniformLocation(dropProg, "u_strength"), strength);
+        gl.uniform1f(gl.getUniformLocation(dropProg, "u_aspect"), getAspect());
+        gl.uniform1f(gl.getUniformLocation(dropProg, "u_ringMode"), isRing ? 1.0 : 0.0);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targetB.fbo);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        swapTargets();
+      }
+
+      function stepSimulation() {
+        const delta = 1.0 / SIM_RES;
+        const aspect = getAspect();
+        gl.viewport(0, 0, SIM_RES, SIM_RES);
+
+        gl.useProgram(updateProg);
+        bindQuad(updateProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, targetA.tex);
+        gl.uniform1i(gl.getUniformLocation(updateProg, "u_tex"), 0);
+        gl.uniform2f(gl.getUniformLocation(updateProg, "u_delta"), delta, delta);
+        gl.uniform1f(gl.getUniformLocation(updateProg, "u_aspect"), aspect);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targetB.fbo);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        swapTargets();
+
+        gl.useProgram(normalProg);
+        bindQuad(normalProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, targetA.tex);
+        gl.uniform1i(gl.getUniformLocation(normalProg, "u_tex"), 0);
+        gl.uniform2f(gl.getUniformLocation(normalProg, "u_delta"), delta, delta);
+        gl.uniform1f(gl.getUniformLocation(normalProg, "u_aspect"), aspect);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targetB.fbo);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        swapTargets();
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      let lastX = null;
+      let lastY = null;
+      let isDown = false;
+
+      function toNorm(clientX, clientY) {
+        return {
+          x: clientX / Math.max(1, window.innerWidth),
+          y: 1.0 - clientY / Math.max(1, window.innerHeight)
+        };
+      }
+
+      window.addEventListener("pointermove", (e) => {
+        const curr = toNorm(e.clientX, e.clientY);
+        const strength = isDown ? 0.036 : 0.018;
+        const radius = isDown ? 0.034 : 0.025;
+
+        if (lastX !== null && lastY !== null) {
+          const dist = Math.hypot(curr.x - lastX, curr.y - lastY);
+          const steps = Math.max(1, Math.min(14, Math.ceil(dist * 75)));
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            addDrop(
+              lastX + (curr.x - lastX) * t,
+              lastY + (curr.y - lastY) * t,
+              radius,
+              strength,
+              false
+            );
+          }
+        } else {
+          addDrop(curr.x, curr.y, radius, strength, false);
+        }
+
+        lastX = curr.x;
+        lastY = curr.y;
+      });
+
+      window.addEventListener("pointerdown", (e) => {
+        isDown = true;
+        const p = toNorm(e.clientX, e.clientY);
+        lastX = p.x;
+        lastY = p.y;
+        addDrop(p.x, p.y, 0.055, 0.085, true);
+      });
+
+      window.addEventListener("pointerup", () => {
+        isDown = false;
+      });
+
+      window.addEventListener("pointerleave", () => {
+        lastX = null;
+        lastY = null;
+        isDown = false;
+      });
+
+      setTimeout(() => addDrop(0.5, 0.5, 0.055, 0.08, true), 100);
+
+      const startTime = performance.now();
+
+      function render(now) {
+        const elapsed = (now - startTime) * 0.001;
+
+        stepSimulation();
+        stepSimulation();
+
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(renderProg);
+        bindQuad(renderProg);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, targetA.tex);
+        gl.uniform1i(gl.getUniformLocation(renderProg, "u_water"), 0);
+        gl.uniform1f(gl.getUniformLocation(renderProg, "u_time"), elapsed);
+        gl.uniform1f(gl.getUniformLocation(renderProg, "u_aspect"), getAspect());
+
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+
+  <script>
+    (function () {
+      const role = sessionStorage.getItem("user_role") === "editor" ? "editor" : "reader";
+      const isEditor = role === "editor";
+      const closeBtn = document.getElementById("waterCloseBtn");
+      const addBtn = document.getElementById("waterAddReelBtn");
+      const modal = document.getElementById("waterReelModal");
+      const reelUrl = document.getElementById("waterReelUrl");
+      const songUrl = document.getElementById("waterSongUrl");
+      const reelImageFile = document.getElementById("waterReelImageFile");
+      const songFile = document.getElementById("waterSongFile");
+      const songStart = document.getElementById("waterSongStart");
+      const songEnd = document.getElementById("waterSongEnd");
+      const reelSelect = document.getElementById("waterReelSelect");
+      const track = document.getElementById("waterReelTrack");
+
+      if (!isEditor) {
+        document.body.classList.add("water-reader");
+      }
+
+      closeBtn.addEventListener("click", () => {
+        window.location.href = "/?returnToDiary=1";
+      });
+
+      addBtn.addEventListener("click", () => {
+        if (!isEditor) return;
+        clearReelForm();
+        modal.classList.remove("hidden");
+        reelUrl.focus();
+      });
+
+      async function uploadFile(file) {
+        const response = await fetch("/api/upload", {
+          method: "POST",
+          headers: {
+            "x-editor-key": sessionStorage.getItem("editor_key") || "Haarsh20",
+            "x-file-name": encodeURIComponent(file.name || "media"),
+            "Content-Type": file.type || "application/octet-stream"
+          },
+          body: file
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success || !json.url) {
+          throw new Error(json.message || "Upload failed");
+        }
+        return json.url;
+      }
+
+      function populateReelSelect() {
+        reelSelect.innerHTML = '<option value="">Add a new reel</option>';
+        reels.forEach((item, index) => {
+          const option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = `Reel ${index + 1}: ${item.src}`;
+          reelSelect.appendChild(option);
+        });
+      }
+
+      function clearReelForm() {
+        reelSelect.value = "";
+        reelUrl.value = "";
+        songUrl.value = "";
+        reelImageFile.value = "";
+        songFile.value = "";
+        songStart.value = "0";
+        songEnd.value = "0";
+      }
+
+      reelSelect.addEventListener("change", () => {
+        const index = Number(reelSelect.value);
+        if (!Number.isInteger(index) || !reels[index]) {
+          clearReelForm();
+          return;
+        }
+        const item = reels[index];
+        reelUrl.value = item.src || "";
+        songUrl.value = item.songSrc || "";
+        songStart.value = String(item.songStart || 0);
+        songEnd.value = String(item.songEnd || 0);
+      });
+
+      document.getElementById("waterCancelAdd").addEventListener("click", () => {
+        modal.classList.add("hidden");
+      });
+
+      function parseVideoUrl(url) {
+        const value = String(url || "").trim();
+        const youtube = value.match(/(?:youtube\.com\/(?:shorts\/|watch\?v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+        if (youtube) {
+          return {
+            type: "embed",
+            src: `https://www.youtube-nocookie.com/embed/${youtube[1]}?autoplay=1&mute=0&loop=1&playlist=${youtube[1]}&controls=0&modestbranding=1&rel=0`
+          };
+        }
+
+        const instagram = value.match(/instagram\.com\/(reel|p|tv)\/([a-zA-Z0-9_-]+)/);
+        if (instagram) {
+          return {
+            type: "embed",
+            src: `https://www.instagram.com/${instagram[1]}/${instagram[2]}/embed/?autoplay=1`
+          };
+        }
+
+        return { type: "direct", src: value };
+      }
+
+      let diary = null;
+      let reels = [];
+      let currentIndex = 0;
+
+      async function loadReels() {
+        try {
+          const response = await fetch(`/api/diary?t=${Date.now()}`, { cache: "no-store" });
+          const json = await response.json();
+          if (json.success && json.data) {
+            diary = json.data;
+            reels = Array.isArray(diary.reelLibrary) ? diary.reelLibrary : [];
+            localStorage.setItem("love_diary_data", JSON.stringify(diary));
+          }
+        } catch (error) {
+          try {
+            diary = JSON.parse(localStorage.getItem("love_diary_data") || "null");
+            reels = diary && Array.isArray(diary.reelLibrary) ? diary.reelLibrary : [];
+          } catch (e) {
+            reels = [];
+          }
+        }
+        renderReels();
+      }
+
+      function renderReels() {
+        track.innerHTML = "";
+        populateReelSelect();
+        if (reels.length === 0) return;
+
+        reels.forEach((item, index) => {
+          const slide = document.createElement("section");
+          slide.className = "water-reel-slide";
+          const frame = document.createElement("div");
+          frame.className = "water-reel-frame";
+          const parsed = parseVideoUrl(item.src);
+
+          if (parsed.type === "embed") {
+            const crop = document.createElement("div");
+            crop.className = "water-reel-embed-crop";
+            const iframe = document.createElement("iframe");
+            iframe.className = "water-reel-embed";
+            iframe.src = parsed.src;
+            iframe.allow = "autoplay; encrypted-media; picture-in-picture";
+            iframe.allowFullscreen = true;
+            iframe.referrerPolicy = "strict-origin-when-cross-origin";
+            crop.appendChild(iframe);
+            frame.appendChild(crop);
+          } else {
+            const video = document.createElement("video");
+            video.className = "water-reel-video";
+            video.src = parsed.src;
+            video.autoplay = true;
+            video.playsInline = true;
+            video.loop = false;
+            video.muted = false;
+            video.addEventListener("ended", () => goToReel(index + 1));
+            frame.appendChild(video);
+          }
+
+          if (item.songSrc) {
+            const song = document.createElement("audio");
+            song.src = item.songSrc;
+            song.loop = true;
+            song.autoplay = true;
+            song.muted = false;
+            song.dataset.start = String(item.songStart || 0);
+            song.dataset.end = String(item.songEnd || 0);
+            song.addEventListener("loadedmetadata", () => {
+              const start = Number(song.dataset.start) || 0;
+              song.currentTime = Math.min(start, song.duration || start);
+            });
+            song.addEventListener("timeupdate", () => {
+              const start = Number(song.dataset.start) || 0;
+              const end = Number(song.dataset.end) || 0;
+              if (end > start && song.currentTime >= end) {
+                song.currentTime = start;
+              }
+            });
+            frame.appendChild(song);
+          }
+
+          if (item.imageSrc) {
+            frame.style.backgroundImage = `url("${item.imageSrc}")`;
+            frame.style.backgroundSize = "cover";
+            frame.style.backgroundPosition = "center";
+          }
+
+          const soundBtn = document.createElement("button");
+          soundBtn.className = "water-reel-sound";
+          soundBtn.textContent = "🔊";
+          soundBtn.type = "button";
+          soundBtn.addEventListener("click", () => {
+            const video = frame.querySelector("video");
+            const song = frame.querySelector("audio");
+            const muted = video ? video.muted : (song ? song.muted : false);
+            if (video) video.muted = !muted;
+            if (song) song.muted = !muted;
+            soundBtn.textContent = muted ? "🔊" : "🔇";
+          });
+          frame.appendChild(soundBtn);
+
+          slide.appendChild(frame);
+          track.appendChild(slide);
+        });
+
+        currentIndex = 0;
+        requestAnimationFrame(() => activateReel(0));
+      }
+
+      function activateReel(index) {
+        const slides = track.querySelectorAll(".water-reel-slide");
+        if (!slides.length) return;
+        currentIndex = Math.max(0, Math.min(index, slides.length - 1));
+        slides.forEach((slide, slideIndex) => {
+          const video = slide.querySelector("video");
+          const song = slide.querySelector("audio");
+          if (slideIndex === currentIndex) {
+            if (video) {
+              video.currentTime = 0;
+              video.play().catch(() => {
+                video.muted = true;
+                video.play().catch(() => {});
+              });
+            }
+            if (song) song.play().catch(() => {});
+          } else {
+            if (video) video.pause();
+            if (song) song.pause();
+          }
+        });
+      }
+
+      function goToReel(index) {
+        if (index >= reels.length) return;
+        track.scrollTo({ left: index * track.clientWidth, behavior: "smooth" });
+        activateReel(index);
+      }
+
+      let scrollFrame = null;
+      track.addEventListener("scroll", () => {
+        if (scrollFrame) return;
+        scrollFrame = requestAnimationFrame(() => {
+          scrollFrame = null;
+          const index = Math.round(track.scrollLeft / (track.clientWidth || 1));
+          activateReel(index);
+        });
+      }, { passive: true });
+
+      document.getElementById("waterSubmitAdd").addEventListener("click", async () => {
+        if (!isEditor) return;
+        const src = reelUrl.value.trim();
+        if (!src) return;
+
+        if (!diary) {
+          diary = { currentPagePair: 0, isReadMode: false, pages: [{ pageNumber: 1, items: [] }] };
+        }
+        if (!Array.isArray(diary.reelLibrary)) diary.reelLibrary = [];
+        let imageSrc = null;
+        let songSrc = songUrl.value.trim() || null;
+        if (reelImageFile.files[0]) imageSrc = await uploadFile(reelImageFile.files[0]);
+        if (songFile.files[0]) songSrc = await uploadFile(songFile.files[0]);
+
+        diary.reelLibrary.push({
+          id: `reel-${Date.now()}`,
+          src,
+          imageSrc,
+          songSrc,
+          songStart: Number(songStart.value) || 0,
+          songEnd: Number(songEnd.value) || 0,
+          createdAt: Date.now()
+        });
+
+        const editorKey = sessionStorage.getItem("editor_key") || "Haarsh20";
+        const response = await fetch("/api/diary", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Editor-Key": editorKey
+          },
+          body: JSON.stringify({ data: diary })
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success) {
+          alert(json.message || "Reel could not be saved");
+          return;
+        }
+
+        reels = diary.reelLibrary;
+        localStorage.setItem("love_diary_data", JSON.stringify(diary));
+        modal.classList.add("hidden");
+        reelUrl.value = "";
+        songUrl.value = "";
+        clearReelForm();
+        renderReels();
+      });
+
+      document.getElementById("waterSaveReel").addEventListener("click", async () => {
+        if (!isEditor) return;
+        const index = Number(reelSelect.value);
+        if (!Number.isInteger(index) || !reels[index]) return;
+
+        let imageSrc = reels[index].imageSrc || null;
+        let songSrc = songUrl.value.trim() || reels[index].songSrc || null;
+        if (reelImageFile.files[0]) imageSrc = await uploadFile(reelImageFile.files[0]);
+        if (songFile.files[0]) songSrc = await uploadFile(songFile.files[0]);
+
+        reels[index] = {
+          ...reels[index],
+          src: reelUrl.value.trim(),
+          imageSrc,
+          songSrc,
+          songStart: Number(songStart.value) || 0,
+          songEnd: Number(songEnd.value) || 0
+        };
+        diary.reelLibrary = reels;
+        await saveDiary();
+        localStorage.setItem("love_diary_data", JSON.stringify(diary));
+        modal.classList.add("hidden");
+        clearReelForm();
+        renderReels();
+      });
+
+      async function saveDiary() {
+        const editorKey = sessionStorage.getItem("editor_key") || "Haarsh20";
+        const response = await fetch("/api/diary", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Editor-Key": editorKey
+          },
+          body: JSON.stringify({ data: diary })
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success) {
+          throw new Error(json.message || "Reel could not be saved");
+        }
+      }
+
+      document.getElementById("waterDeleteReel").addEventListener("click", async () => {
+        if (!isEditor) return;
+        const index = Number(reelSelect.value);
+        if (!Number.isInteger(index) || !reels[index]) return;
+        reels.splice(index, 1);
+        diary.reelLibrary = reels;
+        await saveDiary();
+        localStorage.setItem("love_diary_data", JSON.stringify(diary));
+        modal.classList.add("hidden");
+        clearReelForm();
+        renderReels();
+      });
+
+      document.getElementById("waterDetectSong").addEventListener("click", async () => {
+        const reel = reelUrl.value.trim();
+        if (!reel) return;
+        const response = await fetch("/api/detect-reel-song", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: reel })
+        });
+        const json = await response.json();
+        if (response.ok && json.success && json.songUrl) {
+          songUrl.value = json.songUrl;
+        } else {
+          alert(json.message || "Song could not be detected");
+        }
+      });
+
+      loadReels();
+    })();
+  </script>
+</body>
+</html>

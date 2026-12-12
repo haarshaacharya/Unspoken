@@ -125,6 +125,71 @@ app.get("/romantic-music.mp3", (req, res) => {
     }
 });
 
+// Water ripple background used by the dedicated Reel Viewer
+app.get("/water.html", (req, res) => {
+    res.sendFile(path.join(__dirname, "water.html"));
+});
+
+// Detect a direct MP3 URL exposed by a public reel page.
+app.post("/api/detect-reel-song", express.json(), async (req, res) => {
+    const reelUrl = String(req.body.url || "").trim();
+    if (!reelUrl) {
+        return res.status(400).json({ success: false, message: "Reel URL required." });
+    }
+
+    try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+        const response = await fetch(reelUrl, {
+            redirect: "follow",
+            signal: controller.signal,
+            headers: {
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "text/html,application/xhtml+xml"
+            }
+        });
+        clearTimeout(timeout);
+
+        if (!response.ok) {
+            return res.status(404).json({
+                success: false,
+                message: "Reel page could not be read."
+            });
+        }
+
+        const html = await response.text();
+        const patterns = [
+            /<meta[^>]+(?:property|name)=["']og:audio(?::secure_url)?["'][^>]+content=["']([^"']+)/i,
+            /(?:audio_url|audio_src)["']?\s*[:=]\s*["']([^"']+)/i,
+            /(https?:\/\/[^"'<>\\\s]+\.mp3(?:\?[^"'<>\\\s]*)?)/i
+        ];
+
+        let songUrl = null;
+        for (const pattern of patterns) {
+            const match = html.match(pattern);
+            if (match && match[1]) {
+                songUrl = match[1].replace(/&amp;/g, "&").replace(/\\u0026/g, "&");
+                break;
+            }
+        }
+
+        if (!songUrl) {
+            return res.status(404).json({
+                success: false,
+                message: "No direct MP3 audio was exposed by this reel."
+            });
+        }
+
+        return res.json({ success: true, songUrl });
+    } catch (err) {
+        console.warn("Reel song detection failed:", err);
+        return res.status(502).json({
+            success: false,
+            message: "Song detection failed. Paste an MP3 URL or choose an MP3 file."
+        });
+    }
+});
+
 // Serve public folder
 app.use(express.static(path.join(__dirname, "public")));
 

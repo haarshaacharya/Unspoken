@@ -9,10 +9,19 @@ const container = document.querySelector(".container");
 
 // Role state: 'editor' | 'reader'
 let currentUserRole = null;
+const returnToDiary = new URLSearchParams(window.location.search).has("returnToDiary");
 try {
-    sessionStorage.removeItem("user_role");
-    sessionStorage.removeItem("editor_key");
+    if (!returnToDiary) {
+        sessionStorage.removeItem("user_role");
+        sessionStorage.removeItem("editor_key");
+    }
 } catch (e) {}
+
+if (returnToDiary) {
+    try {
+        currentUserRole = sessionStorage.getItem("user_role");
+    } catch (e) {}
+}
 
 // Password visibility toggle (Eye button)
 const togglePasswordBtn = document.getElementById("togglePasswordBtn");
@@ -164,6 +173,8 @@ function unlockWebsite(role = currentUserRole) {
     // Update Welcome Heart Screen text
     const welcomeTitle = document.getElementById("welcomeHeartTitle");
     const welcomeSubtitle = document.getElementById("welcomeHeartSubtitle");
+    const readerSorryScreen = document.getElementById("readerSorryScreen");
+    const welcomeScreen = document.getElementById("welcomeScreen");
     if (welcomeTitle) {
         welcomeTitle.textContent = role === "editor" ? "Welcome Creator ❤️" : "Welcome My Heart ❤️";
     }
@@ -171,6 +182,14 @@ function unlockWebsite(role = currentUserRole) {
         welcomeSubtitle.textContent = role === "editor"
             ? "Editor Mode: Full access to add, edit & customize memories 👑"
             : "Opening your private love memories (Read Only) 📖";
+    }
+
+    if (role === "reader") {
+        if (welcomeScreen) welcomeScreen.classList.add("hidden");
+        if (readerSorryScreen) readerSorryScreen.classList.remove("hidden");
+    } else {
+        if (welcomeScreen) welcomeScreen.classList.remove("hidden");
+        if (readerSorryScreen) readerSorryScreen.classList.add("hidden");
     }
 
     // Update Header Role Badge
@@ -300,11 +319,13 @@ function lockWebsite() {
     // Reset closed/open diary stage for next entry
     const diaryStage = document.getElementById("diaryStage");
     const welcomeScreen = document.getElementById("welcomeScreen");
+    const readerSorryScreen = document.getElementById("readerSorryScreen");
     const closedDiaryWrapper = document.getElementById("closedDiaryWrapper");
     const openDiaryWrapper = document.getElementById("openDiaryWrapper");
 
     if (diaryStage) diaryStage.classList.add("hidden");
     if (welcomeScreen) welcomeScreen.classList.remove("hidden");
+    if (readerSorryScreen) readerSorryScreen.classList.add("hidden");
     if (closedDiaryWrapper) closedDiaryWrapper.classList.remove("hidden");
     if (openDiaryWrapper) openDiaryWrapper.classList.add("hidden");
 
@@ -1295,7 +1316,12 @@ function startAllAnimations() {
     initOceanWaves();
     initHeartScene();
     initRomanticCursor();
+    initReelViewer();
     initDiarySystem();
+}
+
+if (returnToDiary && currentUserRole) {
+    setTimeout(() => unlockWebsite(currentUserRole), 0);
 }
 
 if (document.readyState === "loading") {
@@ -1337,6 +1363,7 @@ let currentMusicType = "audio"; // Default to uploaded MP3
 const DEFAULT_DIARY_DATA = {
     currentPagePair: 0,
     isReadMode: false,
+    reelLibrary: [],
     pages: [
         // Page 1
         {
@@ -1529,6 +1556,7 @@ function transitionToDiaryStage() {
     const diaryStage = document.getElementById("diaryStage");
     const closedDiaryWrapper = document.getElementById("closedDiaryWrapper");
     const openDiaryWrapper = document.getElementById("openDiaryWrapper");
+    const readerSorryScreen = document.getElementById("readerSorryScreen");
 
     if (welcomeScreen) {
         welcomeScreen.style.transition = "opacity 0.6s ease, transform 0.6s ease";
@@ -1537,6 +1565,10 @@ function transitionToDiaryStage() {
         setTimeout(() => {
             welcomeScreen.classList.add("hidden");
         }, 600);
+    }
+
+    if (readerSorryScreen) {
+        readerSorryScreen.classList.add("hidden");
     }
 
     if (diaryStage) {
@@ -1659,7 +1691,7 @@ function getMediaBlob(key) {
     });
 }
 
-/* Helper to parse YouTube Shorts / YouTube links or direct MP4 */
+/* Helper to parse YouTube Shorts, Instagram Reels or direct MP4 */
 function parseVideoUrl(url) {
     if (!url) return { type: "direct", src: "" };
     const trimmed = String(url).trim();
@@ -1670,9 +1702,21 @@ function parseVideoUrl(url) {
     if (match && match[1]) {
         const vidId = match[1];
         return {
-            type: "youtube",
+            type: "embed",
             videoId: vidId,
             embedUrl: `https://www.youtube-nocookie.com/embed/${vidId}?autoplay=0&mute=0&loop=1&playlist=${vidId}&controls=1&modestbranding=1&rel=0`
+        };
+    }
+
+    // Instagram Reel / Post / TV embed (comments and captions stay outside the reel-only view)
+    const instagramRegex = /instagram\.com\/(reel|p|tv)\/([a-zA-Z0-9_-]+)/;
+    const instagramMatch = trimmed.match(instagramRegex);
+    if (instagramMatch && instagramMatch[1] && instagramMatch[2]) {
+        const type = instagramMatch[1];
+        const shortcode = instagramMatch[2];
+        return {
+            type: "embed",
+            embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/`
         };
     }
 
@@ -1680,6 +1724,268 @@ function parseVideoUrl(url) {
         type: "direct",
         src: trimmed
     };
+}
+
+let reelViewerState = {
+    reels: [],
+    currentIndex: 0,
+    scrollFrame: null,
+    advanceTimer: null
+};
+
+function initReelViewer() {
+    const trigger = document.getElementById("openReelViewerBtn");
+    const viewer = document.getElementById("reelViewer");
+    const closeBtn = document.getElementById("closeReelViewerBtn");
+    const addBtn = document.getElementById("viewerAddReelBtn");
+    const track = document.getElementById("reelViewerTrack");
+
+    if (trigger) {
+        trigger.addEventListener("click", openReelViewer);
+    }
+    if (closeBtn) closeBtn.addEventListener("click", closeReelViewer);
+    if (addBtn) addBtn.addEventListener("click", () => openModal("reelLibraryModal"));
+
+    if (track) {
+        track.addEventListener("scroll", () => {
+            if (reelViewerState.scrollFrame) return;
+            reelViewerState.scrollFrame = window.requestAnimationFrame(() => {
+                reelViewerState.scrollFrame = null;
+                const width = track.clientWidth || 1;
+                const index = Math.round(track.scrollLeft / width);
+                setReelViewerIndex(index, false);
+            });
+        }, { passive: true });
+    }
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && viewer && !viewer.classList.contains("hidden")) {
+            closeReelViewer();
+        }
+    });
+}
+
+function getDiaryReels() {
+    if (!diaryState || !Array.isArray(diaryState.reelLibrary)) return [];
+    return diaryState.reelLibrary.filter(item => item && item.src);
+}
+
+function openReelViewer() {
+    window.location.href = "/water.html";
+}
+
+function buildReelViewer() {
+    const track = document.getElementById("reelViewerTrack");
+    const rail = document.getElementById("reelProgressRail");
+    if (!track || !rail) return;
+
+    track.innerHTML = "";
+    rail.querySelectorAll(".reel-progress-node").forEach(node => node.remove());
+
+    if (reelViewerState.reels.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "reel-viewer-empty";
+        empty.textContent = "";
+        empty.setAttribute("aria-hidden", "true");
+        track.appendChild(empty);
+        rail.style.setProperty("--reel-progress", "0%");
+        rail.style.setProperty("--reel-progress-scale", "0");
+        return;
+    }
+
+    reelViewerState.reels.forEach((item, index) => {
+        const slide = document.createElement("section");
+        slide.className = "reel-viewer-slide";
+        slide.dataset.index = String(index);
+
+        const frame = document.createElement("div");
+        frame.className = "reel-viewer-frame";
+        const parsed = parseVideoUrl(item.src);
+
+        if (parsed.type === "embed") {
+            const crop = document.createElement("div");
+            crop.className = "reel-embed-crop";
+            const iframe = document.createElement("iframe");
+            iframe.className = "reel-viewer-embed";
+            iframe.dataset.src = parsed.embedUrl;
+            iframe.allow = "autoplay; encrypted-media; picture-in-picture";
+            iframe.allowFullscreen = true;
+            iframe.referrerPolicy = "strict-origin-when-cross-origin";
+            iframe.title = "Instagram reel";
+            crop.appendChild(iframe);
+            frame.appendChild(crop);
+        } else {
+            const video = document.createElement("video");
+            video.className = "reel-viewer-video";
+            video.src = item.src;
+            video.playsInline = true;
+            video.autoplay = true;
+            video.loop = false;
+            video.muted = false;
+            video.preload = "metadata";
+
+            video.addEventListener("ended", () => {
+                goToReel(index + 1);
+            });
+            frame.appendChild(video);
+        }
+
+        const audio = document.createElement("audio");
+        audio.className = "reel-viewer-song";
+        audio.src = item.songSrc || "";
+        audio.loop = true;
+        audio.preload = "metadata";
+        if (item.songSrc) {
+            frame.appendChild(audio);
+        }
+
+        const soundBtn = document.createElement("button");
+        soundBtn.className = "reel-viewer-sound";
+        soundBtn.type = "button";
+        soundBtn.textContent = "🔊";
+        soundBtn.title = "Mute / Unmute";
+        soundBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            const video = slide.querySelector("video");
+            const song = slide.querySelector("audio");
+            const muted = video ? video.muted : (song ? song.muted : false);
+            if (video) video.muted = !muted;
+            if (song) song.muted = !muted;
+            soundBtn.textContent = muted ? "🔊" : "🔇";
+            if (!muted && video && video.paused) video.play().catch(() => {});
+            if (!muted && song && song.paused) song.play().catch(() => {});
+        });
+        frame.appendChild(soundBtn);
+
+        slide.appendChild(frame);
+        track.appendChild(slide);
+
+        const node = document.createElement("button");
+        node.type = "button";
+        node.className = "reel-progress-node";
+        node.dataset.index = String(index);
+        node.setAttribute("aria-label", `Open reel ${index + 1}`);
+        node.addEventListener("click", () => goToReel(index));
+        rail.appendChild(node);
+    });
+
+    rail.style.setProperty("--reel-progress", "0%");
+    rail.style.setProperty("--reel-progress-scale", "0");
+}
+
+function setReelViewerIndex(index, shouldScroll = true) {
+    const track = document.getElementById("reelViewerTrack");
+    const rail = document.getElementById("reelProgressRail");
+    if (!track || !rail || reelViewerState.reels.length === 0) return;
+
+    const previousIndex = reelViewerState.currentIndex;
+    const clampedIndex = Math.max(0, Math.min(index, reelViewerState.reels.length - 1));
+    reelViewerState.currentIndex = clampedIndex;
+    if (reelViewerState.advanceTimer) {
+        window.clearTimeout(reelViewerState.advanceTimer);
+        reelViewerState.advanceTimer = null;
+    }
+
+    const slides = track.querySelectorAll(".reel-viewer-slide");
+    slides.forEach((slide, slideIndex) => {
+        const active = slideIndex === clampedIndex;
+        slide.classList.toggle("active", active);
+
+        const iframe = slide.querySelector("iframe");
+        if (iframe) {
+            if (active && slideIndex !== previousIndex) {
+                iframe.src = iframe.dataset.src;
+            } else if (!active) {
+                iframe.src = "about:blank";
+            }
+        }
+
+        const video = slide.querySelector("video");
+        const song = slide.querySelector("audio");
+        if (video) {
+            if (active) {
+                if (slideIndex !== previousIndex) {
+                    video.currentTime = 0;
+                    video.muted = Boolean(reelViewerState.reels[slideIndex]?.songSrc);
+                }
+                video.play().catch(() => {
+                    video.muted = true;
+                    video.play().catch(() => {});
+                });
+            } else {
+                video.pause();
+            }
+        }
+
+        if (song) {
+            if (active) {
+                song.muted = false;
+                song.play().catch(() => {
+                    song.muted = true;
+                    song.play().catch(() => {});
+                });
+            } else {
+                song.pause();
+            }
+        }
+
+        if (active && iframe) {
+            reelViewerState.advanceTimer = window.setTimeout(() => {
+                goToReel(clampedIndex + 1);
+            }, 15000);
+        }
+    });
+
+    rail.querySelectorAll(".reel-progress-node").forEach((node, nodeIndex) => {
+        node.classList.toggle("active", nodeIndex === clampedIndex);
+    });
+
+    const progress = reelViewerState.reels.length === 1
+        ? 100
+        : (clampedIndex / (reelViewerState.reels.length - 1)) * 100;
+    rail.style.setProperty("--reel-progress", `${progress}%`);
+    rail.style.setProperty("--reel-progress-scale", String(progress / 100));
+
+    if (shouldScroll) {
+        track.scrollTo({
+            left: clampedIndex * track.clientWidth,
+            behavior: "smooth"
+        });
+    }
+}
+
+function goToReel(index) {
+    if (reelViewerState.reels.length === 0) return;
+    if (index >= reelViewerState.reels.length) {
+        showToastNotice("All reels complete");
+        return;
+    }
+    setReelViewerIndex(index, true);
+}
+
+function closeReelViewer() {
+    const viewer = document.getElementById("reelViewer");
+    const track = document.getElementById("reelViewerTrack");
+    if (!viewer) return;
+
+    if (reelViewerState.advanceTimer) {
+        window.clearTimeout(reelViewerState.advanceTimer);
+        reelViewerState.advanceTimer = null;
+    }
+
+    if (track) {
+        track.querySelectorAll("video").forEach(video => video.pause());
+        track.querySelectorAll("iframe").forEach(iframe => {
+            iframe.src = "about:blank";
+        });
+        track.querySelectorAll("audio").forEach(audio => {
+            audio.pause();
+        });
+    }
+
+    viewer.classList.add("hidden");
+    viewer.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("reel-viewer-open");
 }
 
 /* 1-Click Romantic Preset Reels */
@@ -1793,6 +2099,9 @@ async function loadDiaryData() {
 
     if (!diaryState.pages || diaryState.pages.length === 0) {
         diaryState = JSON.parse(JSON.stringify(DEFAULT_DIARY_DATA));
+    }
+    if (!Array.isArray(diaryState.reelLibrary)) {
+        diaryState.reelLibrary = [];
     }
     if (typeof diaryState.currentPagePair !== "number") {
         diaryState.currentPagePair = 0;
@@ -2436,7 +2745,7 @@ function createDiaryItemElement(item, side, pageIndex) {
         // Check video type (YouTube Shorts / Embed or Direct Video)
         const parsed = parseVideoUrl(item.src);
 
-        if (parsed.type === "youtube") {
+        if (parsed.type === "embed") {
             const iframe = document.createElement("iframe");
             iframe.className = "item-reel-iframe";
             iframe.src = parsed.embedUrl;
@@ -2762,6 +3071,36 @@ function setupModals() {
         });
     });
 
+    const reelLibraryUrl = document.getElementById("reelLibraryUrl");
+    const reelLibrarySongUrl = document.getElementById("reelLibrarySongUrl");
+    const reelLibrarySubmit = document.getElementById("addReelLibrarySubmit");
+
+    reelLibrarySubmit?.addEventListener("click", async () => {
+        if (currentUserRole !== "editor") return;
+
+        const src = reelLibraryUrl?.value.trim();
+        if (!src) {
+            showToastNotice("Paste a reel link first");
+            return;
+        }
+
+        const songSrc = reelLibrarySongUrl?.value.trim();
+        if (!diaryState.reelLibrary) diaryState.reelLibrary = [];
+        diaryState.reelLibrary.push({
+            id: `reel-${Date.now()}`,
+            src,
+            songSrc: songSrc || null,
+            createdAt: Date.now()
+        });
+
+        await saveDiaryToStorage(true, true);
+        closeModal("reelLibraryModal");
+        if (reelLibraryUrl) reelLibraryUrl.value = "";
+        if (reelLibrarySongUrl) reelLibrarySongUrl.value = "";
+        showToastNotice("Reel added to Reel Section");
+        openReelViewer();
+    });
+
     // Close when clicking modal backdrop
     document.querySelectorAll(".diary-modal").forEach(modal => {
         modal.addEventListener("click", (e) => {
@@ -2991,7 +3330,7 @@ function setupModals() {
         const parsed = parseVideoUrl(src);
         if (reelPlaceholder) reelPlaceholder.classList.add("hidden");
 
-        if (parsed.type === "youtube") {
+        if (parsed.type === "embed") {
             if (reelPreview) {
                 reelPreview.pause();
                 reelPreview.classList.add("hidden");

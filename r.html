@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rainy Night</title>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+
+    .rain-scene {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #020202;
+    }
+
+    /* =========================
+       BACKGROUND LIGHT
+    ========================= */
+
+    .back-light {
+      position: absolute;
+      right: 12%;
+      bottom: 18%;
+
+      width: 35vw;
+      height: 65vh;
+
+      background: radial-gradient(
+        ellipse,
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(255, 255, 255, 0.10) 25%,
+        rgba(255, 255, 255, 0.03) 50%,
+        transparent 72%
+      );
+
+      filter: blur(25px);
+      z-index: 1;
+    }
+
+    /* =========================
+       ATMOSPHERE / MIST
+    ========================= */
+
+    .mist {
+      position: absolute;
+      bottom: 24%;
+      left: 0;
+
+      width: 100%;
+      height: 18%;
+
+      background: linear-gradient(
+        to top,
+        rgba(255,255,255,0.035),
+        transparent
+      );
+
+      filter: blur(30px);
+      z-index: 2;
+    }
+
+    /* =========================
+       WET ROAD
+    ========================= */
+
+    .ground {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+
+      width: 100%;
+      height: 32%;
+
+      background:
+        linear-gradient(
+          to bottom,
+          rgba(40,40,40,0.10),
+          rgba(15,15,15,0.45) 35%,
+          rgba(5,5,5,0.90) 100%
+        );
+
+      z-index: 3;
+
+      box-shadow:
+        inset 0 25px 40px rgba(255,255,255,0.025);
+    }
+
+    /* =========================
+       BIG LIGHT REFLECTION
+    ========================= */
+
+    .road-light {
+      position: absolute;
+
+      right: 18%;
+      bottom: -5%;
+
+      width: 42vw;
+      height: 55vh;
+
+      background: radial-gradient(
+        ellipse at center,
+        rgba(255,255,255,0.32) 0%,
+        rgba(255,255,255,0.14) 22%,
+        rgba(255,255,255,0.05) 45%,
+        transparent 72%
+      );
+
+      transform: perspective(300px) rotateX(58deg);
+
+      transform-origin: bottom;
+
+      filter: blur(18px);
+
+      z-index: 4;
+
+      opacity: 0.8;
+    }
+
+    /* Smaller bright reflection */
+
+    .road-light-center {
+      position: absolute;
+
+      right: 30%;
+      bottom: 0;
+
+      width: 18vw;
+      height: 45vh;
+
+      background: linear-gradient(
+        to top,
+        rgba(255,255,255,0.03),
+        rgba(255,255,255,0.28),
+        rgba(255,255,255,0.06),
+        transparent
+      );
+
+      filter: blur(20px);
+
+      z-index: 5;
+
+      transform: skewX(-8deg);
+    }
+
+    /* =========================
+       COUPLE IMAGE
+    ========================= */
+
+    .couple {
+      position: absolute;
+
+      right: 15%;
+      bottom: 8%;
+
+      height: 72vh;
+      max-width: 40vw;
+
+      object-fit: contain;
+
+      z-index: 10;
+
+      filter:
+        drop-shadow(0 10px 10px rgba(0,0,0,0.9));
+    }
+
+    /* =========================
+       RAIN
+    ========================= */
+
+    .rain {
+      position: absolute;
+      inset: 0;
+
+      pointer-events: none;
+
+      z-index: 20;
+    }
+
+    .drop {
+      position: absolute;
+
+      top: -100px;
+
+      width: 1px;
+
+      background: linear-gradient(
+        to bottom,
+        transparent,
+        rgba(255,255,255,0.75),
+        rgba(255,255,255,0.12)
+      );
+
+      animation-name: fall;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+    }
+
+    @keyframes fall {
+      from {
+        transform: translateY(-100px);
+      }
+
+      to {
+        transform: translateY(120vh);
+      }
+    }
+
+  </style>
+</head>
+
+<body>
+
+  <div class="rain-scene">
+
+    <!-- Back light -->
+    <div class="back-light"></div>
+
+    <!-- Mist -->
+    <div class="mist"></div>
+
+    <!-- Wet road -->
+    <div class="ground"></div>
+
+    <!-- Road reflections -->
+    <div class="road-light"></div>
+    <div class="road-light-center"></div>
+
+    <!-- YOUR TRANSPARENT COUPLE PNG -->
+    <img
+      src="couple.png"
+      class="couple"
+      alt="Dancing Couple"
+    >
+
+    <!-- Rain -->
+    <div class="rain" id="rain"></div>
+
+  </div>
+
+
+  <script>
+
+    const rain = document.getElementById("rain");
+
+    /* Total drops */
+    const totalDrops = 650;
+
+    for (let i = 0; i < totalDrops; i++) {
+
+      const drop = document.createElement("div");
+
+      drop.classList.add("drop");
+
+      /* Random horizontal position */
+      drop.style.left = Math.random() * 100 + "vw";
+
+      /* Different rain sizes */
+      const height = Math.random() * 28 + 12;
+      drop.style.height = height + "px";
+
+      /* Rain speed */
+      const duration = Math.random() * 2+ 0.4;
+      drop.style.animationDuration = duration + "s";
+
+      /* Random starting time */
+      drop.style.animationDelay =
+        Math.random() * -4 + "s";
+
+      /* Random opacity */
+      drop.style.opacity =
+        Math.random() * 0.65 + 0.15;
+
+      rain.appendChild(drop);
+    }
+
+  </script>
+
+</body>
+</html>

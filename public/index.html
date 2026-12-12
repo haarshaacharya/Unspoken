@@ -145,6 +145,11 @@
 
     <div id="secretWebsite" class="secret hidden">
 
+        <!-- READER LOGIN: BLACK SCREEN WITH WHITE SORRY -->
+        <div id="readerSorryScreen" class="reader-sorry-screen hidden">
+            <span>Sorry</span>
+        </div>
+
         <!-- STEP 1: WELCOME SCREEN (BIG BEATING HEART & WELCOME GREETING) -->
         <div id="welcomeScreen" class="welcome welcome-heart-screen">
 
@@ -233,6 +238,11 @@
 
                         <!-- Close Book Button -->
                         <button id="closeBookBtn" class="close-book-btn" title="Close Diary">📕 Close</button>
+
+                        <!-- Dedicated Reel Viewer Button -->
+                        <button id="openReelViewerBtn" class="reel-viewer-trigger" title="Open Reels">
+                            🎬 Reels
+                        </button>
 
                         <!-- Lock Website / Logout Button -->
                         <button id="lockWebsiteBtn" class="lock-site-btn" title="Lock & Return to Login Screen">🔒 Lock</button>
@@ -324,6 +334,46 @@
 
         </div>
 
+    </div>
+
+    <!-- =========================================
+         🎬 DEDICATED INSTAGRAM-STYLE REEL VIEWER
+    ========================================== -->
+    <div id="reelViewer" class="reel-viewer hidden" aria-hidden="true">
+        <iframe id="reelWaterBackground" class="reel-water-background" src="/water.html" title="Water ripple background" tabindex="-1" aria-hidden="true"></iframe>
+        <button id="closeReelViewerBtn" class="reel-viewer-close" aria-label="Close reels">&times;</button>
+        <button id="viewerAddReelBtn" class="reel-viewer-add" title="Add Reel Link">
+            ➕ Add Reel
+        </button>
+        <div id="reelViewerTrack" class="reel-viewer-track"></div>
+        <div id="reelProgressRail" class="reel-progress-rail" aria-label="Reel progress">
+            <span class="reel-link-base" aria-hidden="true"></span>
+            <span class="reel-link-progress" aria-hidden="true"></span>
+        </div>
+    </div>
+
+    <!-- =========================================
+         ➕ MODAL: ADD REEL TO SEPARATE REEL SECTION
+    ========================================== -->
+    <div id="reelLibraryModal" class="diary-modal hidden">
+        <div class="modal-card modal-card-reel">
+            <div class="modal-header">
+                <h3>🎬 Add Reel to Reel Section</h3>
+                <button class="modal-close" id="closeReelLibraryModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <label>Instagram Reel / YouTube Shorts / Direct Video URL:</label>
+                <input type="text" id="reelLibraryUrl" placeholder="https://www.instagram.com/reel/...">
+
+                <label style="margin-top: 16px;">Optional Song URL (plays over this reel):</label>
+                <input type="text" id="reelLibrarySongUrl" placeholder="https://example.com/song.mp3">
+
+                <p class="modal-tip">Only Admin can add reels. Reader can only watch.</p>
+            </div>
+            <div class="modal-footer">
+                <button id="addReelLibrarySubmit" class="modal-submit-btn">Add Reel & Song 🎬</button>
+            </div>
+        </div>
     </div>
 
 
@@ -495,8 +545,8 @@
                         <input type="file" id="modalReelFile" accept="video/mp4,video/webm,video/quicktime" style="display:none;">
                         <span class="upload-btn-trigger">📁 Choose Video/Reel from Device</span>
                     </label>
-                    <div class="divider-text">OR enter YouTube Shorts or Direct Video URL</div>
-                    <input type="text" id="modalReelUrl" placeholder="https://youtube.com/shorts/... or https://example.com/reel.mp4">
+                    <div class="divider-text">OR enter Instagram Reel, YouTube Shorts or Direct Video URL</div>
+                    <input type="text" id="modalReelUrl" placeholder="https://www.instagram.com/reel/... or https://example.com/reel.mp4">
                 </div>
 
                 <!-- 📱 Mobile Smartphone Vertical Preview (9:16 Aspect Ratio) -->
