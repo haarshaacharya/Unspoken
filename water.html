@@ -11,14 +11,6 @@
       padding: 0;
     }
 
-    document.getElementById("waterPrevReelBtn").addEventListener("click", () => {
-      goToReel(Math.max(0, currentIndex - 1));
-    });
-
-    document.getElementById("waterNextReelBtn").addEventListener("click", () => {
-      goToReel(Math.min(reels.length - 1, currentIndex + 1));
-    });
-
     html, body {
       width: 100%;
       height: 100%;
@@ -40,7 +32,7 @@
       top: 18px;
       z-index: 20;
       border: 1px solid rgba(255, 255, 255, 0.28);
-      background: rgba(0, 0, 0, 0.72);
+      background: rgba(239, 232, 232, 0.72);
       color: #fff;
       font-family: Poppins, Arial, sans-serif;
       cursor: pointer;
@@ -100,10 +92,12 @@
 
     .water-reel-frame {
       position: relative;
-      width: min(100%, 430px);
-      height: 100%;
+      width: min(430px, calc(100% - 32px));
+      height: calc(100% - 36px);
+      margin: 18px 16px;
       overflow: hidden;
       background: #000;
+      border-radius: 18px;
       box-shadow: 0 18px 60px rgba(0, 0, 0, 0.48);
     }
 
@@ -124,10 +118,26 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
+      position: relative;
     }
 
     .water-reel-embed {
-      clip-path: inset(72px 0 24% 0);
+      height: calc(100% + 72px);
+      margin-top: -72px;
+      clip-path: inset(72px 0 0 0);
+      pointer-events: none;
+    }
+
+    .water-reel-embed-crop::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 76px;
+      z-index: 2;
+      background: #000;
+      pointer-events: none;
     }
 
     .water-reel-sound {
@@ -142,6 +152,47 @@
       background: rgba(0, 0, 0, 0.68);
       color: #fff;
       cursor: pointer;
+    }
+
+    .water-reel-toggle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: 7;
+      width: 58px;
+      height: 58px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.42);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.62);
+      color: #fff;
+      font-size: 25px;
+      cursor: pointer;
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.88);
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .water-reel-toggle.visible {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+      pointer-events: auto;
+    }
+
+    .water-reel-index {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 5;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-family: Poppins, Arial, sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      pointer-events: none;
     }
 
     .water-reel-nav {
@@ -183,7 +234,28 @@
       display: none;
     }
 
+    .water-reel-modal-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-size: 24px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .water-reel-modal-close:hover {
+      background: #ff2a85;
+    }
+
     .water-reel-card {
+      position: relative;
       width: min(92vw, 440px);
       padding: 24px;
       border: 1px solid rgba(255, 255, 255, 0.18);
@@ -254,6 +326,70 @@
       background: #a855f7;
       color: #fff;
       cursor: pointer;
+      transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .water-reel-actions button:hover:not(:disabled),
+    .water-close:hover,
+    .water-add-reel:hover,
+    .water-reel-nav:hover {
+      filter: brightness(1.18);
+      box-shadow: 0 0 18px rgba(168, 85, 247, 0.55);
+    }
+
+    .water-reel-actions button:active:not(:disabled),
+    .water-close:active,
+    .water-add-reel:active,
+    .water-reel-nav:active {
+      transform: scale(0.94);
+    }
+
+    .water-reel-actions button:focus-visible,
+    .water-close:focus-visible,
+    .water-add-reel:focus-visible,
+    .water-reel-nav:focus-visible {
+      outline: 3px solid rgba(216, 180, 254, 0.95);
+      outline-offset: 3px;
+    }
+
+    .water-reel-actions button:disabled {
+      cursor: not-allowed;
+      opacity: 0.42;
+      filter: grayscale(0.45);
+    }
+
+    .water-reel-status {
+      min-height: 22px;
+      margin-top: 14px;
+      color: #d8b4fe;
+      font-size: 12px;
+      text-align: right;
+    }
+
+    .water-reel-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      z-index: 40;
+      transform: translate(-50%, 18px);
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(18, 9, 26, 0.96);
+      color: #fff;
+      font-family: Poppins, Arial, sans-serif;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .water-reel-toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .water-reel-toast.error {
+      background: rgba(127, 29, 29, 0.96);
     }
 
     .water-reel-actions button:first-child {
@@ -276,6 +412,7 @@
 
   <div id="waterReelModal" class="water-reel-modal hidden" role="dialog" aria-modal="true">
     <div class="water-reel-card">
+      <button id="waterReelModalClose" class="water-reel-modal-close" type="button" aria-label="Close reel manager">&times;</button>
       <h2>🎬 Manage Reels</h2>
       <label>Select Reel to Edit / Delete</label>
       <select id="waterReelSelect">
@@ -306,8 +443,10 @@
         <button id="waterSaveReel" type="button">Save</button>
         <button id="waterSubmitAdd" type="button">Add Reel</button>
       </div>
+      <div id="waterReelStatus" class="water-reel-status" aria-live="polite"></div>
     </div>
   </div>
+  <div id="waterReelToast" class="water-reel-toast" aria-live="polite"></div>
 
   <script>
     (function () {
@@ -752,11 +891,18 @@
 
   <script>
     (function () {
-      const role = sessionStorage.getItem("user_role") === "editor" ? "editor" : "reader";
+      const savedRole = sessionStorage.getItem("user_role");
+      if (!savedRole) {
+        window.location.replace("/");
+        return;
+      }
+
+      const role = savedRole === "editor" ? "editor" : "reader";
       const isEditor = role === "editor";
       const closeBtn = document.getElementById("waterCloseBtn");
       const addBtn = document.getElementById("waterAddReelBtn");
       const modal = document.getElementById("waterReelModal");
+      const modalClose = document.getElementById("waterReelModalClose");
       const reelUrl = document.getElementById("waterReelUrl");
       const songUrl = document.getElementById("waterSongUrl");
       const reelImageFile = document.getElementById("waterReelImageFile");
@@ -764,7 +910,19 @@
       const songStart = document.getElementById("waterSongStart");
       const songEnd = document.getElementById("waterSongEnd");
       const reelSelect = document.getElementById("waterReelSelect");
+      const reelStatus = document.getElementById("waterReelStatus");
+      const reelToast = document.getElementById("waterReelToast");
+      const saveBtn = document.getElementById("waterSaveReel");
+      const deleteBtn = document.getElementById("waterDeleteReel");
+      const submitBtn = document.getElementById("waterSubmitAdd");
       const track = document.getElementById("waterReelTrack");
+      const savedSoundPreference = sessionStorage.getItem("reelSoundEnabled");
+      let soundEnabled = savedSoundPreference === null ? true : savedSoundPreference === "true";
+
+      function saveSoundPreference(enabled) {
+        soundEnabled = enabled;
+        sessionStorage.setItem("reelSoundEnabled", enabled ? "true" : "false");
+      }
 
       if (!isEditor) {
         document.body.classList.add("water-reader");
@@ -803,7 +961,12 @@
         reels.forEach((item, index) => {
           const option = document.createElement("option");
           option.value = String(index);
-          option.textContent = `Reel ${index + 1}: ${item.src}`;
+          let label = item.src;
+          try {
+            const url = new URL(item.src);
+            label = `${url.hostname.replace(/^www\./, "")}${url.pathname.slice(0, 42)}`;
+          } catch (e) {}
+          option.textContent = `Reel ${index + 1} — ${label}`;
           reelSelect.appendChild(option);
         });
       }
@@ -816,6 +979,29 @@
         songFile.value = "";
         songStart.value = "0";
         songEnd.value = "0";
+        saveBtn.disabled = true;
+        deleteBtn.disabled = true;
+      }
+
+      function setActionState(button, busyText, isBusy) {
+        if (isBusy) {
+          button.dataset.originalText = button.textContent;
+          button.textContent = busyText;
+          button.disabled = true;
+        } else {
+          button.textContent = button.dataset.originalText || button.textContent;
+          button.disabled = false;
+        }
+      }
+
+      function setStatus(message, isError = false) {
+        reelStatus.textContent = message;
+        reelStatus.style.color = isError ? "#fca5a5" : "#d8b4fe";
+        reelToast.textContent = message;
+        reelToast.classList.toggle("error", isError);
+        reelToast.classList.add("show");
+        clearTimeout(setStatus.toastTimer);
+        setStatus.toastTimer = setTimeout(() => reelToast.classList.remove("show"), 2600);
       }
 
       reelSelect.addEventListener("change", () => {
@@ -829,10 +1015,22 @@
         songUrl.value = item.songSrc || "";
         songStart.value = String(item.songStart || 0);
         songEnd.value = String(item.songEnd || 0);
+        saveBtn.disabled = false;
+        deleteBtn.disabled = false;
       });
+
+      clearReelForm();
 
       document.getElementById("waterCancelAdd").addEventListener("click", () => {
         modal.classList.add("hidden");
+      });
+
+      modalClose.addEventListener("click", () => {
+        modal.classList.add("hidden");
+      });
+
+      modal.addEventListener("click", (event) => {
+        if (event.target === modal) modal.classList.add("hidden");
       });
 
       function parseVideoUrl(url) {
@@ -841,7 +1039,9 @@
         if (youtube) {
           return {
             type: "embed",
-            src: `https://www.youtube-nocookie.com/embed/${youtube[1]}?autoplay=1&mute=0&loop=1&playlist=${youtube[1]}&controls=0&modestbranding=1&rel=0`
+            provider: "youtube",
+            videoId: youtube[1],
+            src: `https://www.youtube-nocookie.com/embed/${youtube[1]}?autoplay=1&mute=${soundEnabled ? 0 : 1}&loop=1&playlist=${youtube[1]}&controls=0&disablekb=1&enablejsapi=1&fs=0&iv_load_policy=3&modestbranding=1&playsinline=1&rel=0&showinfo=0`
           };
         }
 
@@ -849,6 +1049,7 @@
         if (instagram) {
           return {
             type: "embed",
+            provider: "instagram",
             src: `https://www.instagram.com/${instagram[1]}/${instagram[2]}/embed/?autoplay=1`
           };
         }
@@ -892,12 +1093,20 @@
           frame.className = "water-reel-frame";
           const parsed = parseVideoUrl(item.src);
 
+          const reelIndex = document.createElement("span");
+          reelIndex.className = "water-reel-index";
+          reelIndex.textContent = `Reel ${index + 1}`;
+          frame.appendChild(reelIndex);
+
           if (parsed.type === "embed") {
             const crop = document.createElement("div");
             crop.className = "water-reel-embed-crop";
             const iframe = document.createElement("iframe");
             iframe.className = "water-reel-embed";
             iframe.src = parsed.src;
+            iframe.dataset.provider = parsed.provider || "embed";
+            iframe.dataset.muted = soundEnabled ? "false" : "true";
+            iframe.dataset.src = parsed.src;
             iframe.allow = "autoplay; encrypted-media; picture-in-picture";
             iframe.allowFullscreen = true;
             iframe.referrerPolicy = "strict-origin-when-cross-origin";
@@ -910,7 +1119,8 @@
             video.autoplay = true;
             video.playsInline = true;
             video.loop = false;
-            video.muted = false;
+            video.muted = !soundEnabled;
+            video.dataset.hasSong = item.songSrc ? "true" : "false";
             video.addEventListener("ended", () => goToReel(index + 1));
             frame.appendChild(video);
           }
@@ -920,7 +1130,7 @@
             song.src = item.songSrc;
             song.loop = true;
             song.autoplay = true;
-            song.muted = false;
+            song.muted = !soundEnabled;
             song.dataset.start = String(item.songStart || 0);
             song.dataset.end = String(item.songEnd || 0);
             song.addEventListener("loadedmetadata", () => {
@@ -945,17 +1155,82 @@
 
           const soundBtn = document.createElement("button");
           soundBtn.className = "water-reel-sound";
-          soundBtn.textContent = "🔊";
+          soundBtn.textContent = soundEnabled ? "🔊" : "🔇";
           soundBtn.type = "button";
           soundBtn.addEventListener("click", () => {
             const video = frame.querySelector("video");
             const song = frame.querySelector("audio");
-            const muted = video ? video.muted : (song ? song.muted : false);
-            if (video) video.muted = !muted;
-            if (song) song.muted = !muted;
-            soundBtn.textContent = muted ? "🔊" : "🔇";
+            const iframe = frame.querySelector("iframe");
+            if (song) {
+              const shouldMute = !song.muted;
+              song.muted = shouldMute;
+              if (video) video.muted = true;
+              if (!shouldMute) song.play().catch(() => {});
+              soundBtn.textContent = shouldMute ? "🔇" : "🔊";
+              saveSoundPreference(!shouldMute);
+            } else if (video) {
+              video.muted = !video.muted;
+              if (!video.muted && video.paused) video.play().catch(() => {});
+              soundBtn.textContent = video.muted ? "🔇" : "🔊";
+              saveSoundPreference(!video.muted);
+            } else if (iframe && iframe.dataset.provider === "youtube") {
+              const currentlyMuted = iframe.dataset.muted !== "false";
+              iframe.dataset.muted = currentlyMuted ? "false" : "true";
+              iframe.contentWindow.postMessage(JSON.stringify({
+                event: "command",
+                func: currentlyMuted ? "unMute" : "mute",
+                args: []
+              }), "https://www.youtube-nocookie.com");
+              soundBtn.textContent = currentlyMuted ? "🔊" : "🔇";
+              saveSoundPreference(!currentlyMuted);
+            }
           });
           frame.appendChild(soundBtn);
+
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.className = "water-reel-toggle";
+          toggleBtn.textContent = "⏸";
+          toggleBtn.setAttribute("aria-label", "Pause reel");
+          toggleBtn.dataset.paused = "false";
+
+          const showToggle = () => {
+            toggleBtn.classList.add("visible");
+            clearTimeout(toggleBtn.hideTimer);
+            toggleBtn.hideTimer = setTimeout(() => {
+              toggleBtn.classList.remove("visible");
+            }, 2400);
+          };
+
+          toggleBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            const video = frame.querySelector("video");
+            const iframe = frame.querySelector("iframe");
+            const paused = toggleBtn.dataset.paused === "true";
+
+            if (video) {
+              if (paused) {
+                video.muted = !soundEnabled;
+                video.play().catch(() => {});
+              } else {
+                video.pause();
+              }
+            } else if (iframe) {
+              if (paused) {
+                iframe.src = iframe.dataset.src;
+              } else {
+                iframe.src = "about:blank";
+              }
+            }
+
+            toggleBtn.dataset.paused = paused ? "false" : "true";
+            toggleBtn.textContent = paused ? "⏸" : "▶";
+            toggleBtn.setAttribute("aria-label", paused ? "Pause reel" : "Play reel");
+            showToggle();
+          });
+
+          frame.addEventListener("pointermove", showToggle);
+          frame.appendChild(toggleBtn);
 
           slide.appendChild(frame);
           track.appendChild(slide);
@@ -965,36 +1240,26 @@
         requestAnimationFrame(() => activateReel(0));
       }
 
-      function activateReel(index) {
-        const slides = track.querySelectorAll(".water-reel-slide");
-        if (!slides.length) return;
-        currentIndex = Math.max(0, Math.min(index, slides.length - 1));
-        slides.forEach((slide, slideIndex) => {
-          const video = slide.querySelector("video");
-          const song = slide.querySelector("audio");
-          if (slideIndex === currentIndex) {
-            if (video) {
-              video.currentTime = 0;
-              video.play().catch(() => {
-                video.muted = true;
-                video.play().catch(() => {});
-              });
-            }
-            if (song) song.play().catch(() => {});
-          } else {
-            if (video) video.pause();
-            if (song) song.pause();
-          }
+      function goToReel(index) {
+        if (reels.length === 0) return;
+        const target = Math.max(0, Math.min(index, reels.length - 1));
+        track.scrollTo({
+          left: target * track.clientWidth,
+          behavior: "smooth"
         });
+        activateReel(target);
       }
 
-      function goToReel(index) {
-        if (index >= reels.length) return;
-        track.scrollTo({ left: index * track.clientWidth, behavior: "smooth" });
-        activateReel(index);
-      }
+      document.getElementById("waterPrevReelBtn").addEventListener("click", () => {
+        goToReel(currentIndex - 1);
+      });
+
+      document.getElementById("waterNextReelBtn").addEventListener("click", () => {
+        goToReel(currentIndex + 1);
+      });
 
       let scrollFrame = null;
+      let advanceTimer = null;
       track.addEventListener("scroll", () => {
         if (scrollFrame) return;
         scrollFrame = requestAnimationFrame(() => {
@@ -1004,52 +1269,145 @@
         });
       }, { passive: true });
 
+      function activateReel(index) {
+        const slides = track.querySelectorAll(".water-reel-slide");
+        if (!slides.length) return;
+        if (advanceTimer) {
+          clearTimeout(advanceTimer);
+          advanceTimer = null;
+        }
+        currentIndex = Math.max(0, Math.min(index, slides.length - 1));
+        slides.forEach((slide, slideIndex) => {
+          const video = slide.querySelector("video");
+          const song = slide.querySelector("audio");
+          const iframe = slide.querySelector("iframe");
+          if (slideIndex === currentIndex) {
+            const toggle = slide.querySelector(".water-reel-toggle");
+            if (toggle) {
+              toggle.dataset.paused = "false";
+              toggle.textContent = "⏸";
+              toggle.setAttribute("aria-label", "Pause reel");
+              toggle.classList.add("visible");
+              clearTimeout(toggle.hideTimer);
+              toggle.hideTimer = setTimeout(() => toggle.classList.remove("visible"), 2400);
+            }
+            if (video) {
+              video.currentTime = 0;
+              video.muted = video.dataset.hasSong === "true" || !soundEnabled;
+              video.play().catch(() => {
+                video.muted = true;
+                video.play().catch(() => {});
+              });
+            }
+            if (song) {
+              song.muted = !soundEnabled;
+              song.play().catch(() => {});
+            }
+            if (iframe) {
+              iframe.dataset.muted = soundEnabled ? "false" : "true";
+              iframe.contentWindow.postMessage(JSON.stringify({
+                event: "command",
+                func: "playVideo",
+                args: []
+              }), "https://www.youtube-nocookie.com");
+              iframe.contentWindow.postMessage(JSON.stringify({
+                event: "command",
+                func: soundEnabled ? "unMute" : "mute",
+                args: []
+              }), "https://www.youtube-nocookie.com");
+              advanceTimer = setTimeout(() => goToReel(currentIndex + 1), 15000);
+            }
+          } else {
+            if (video) video.pause();
+            if (song) song.pause();
+            if (iframe) {
+              iframe.contentWindow.postMessage(JSON.stringify({
+                event: "command",
+                func: "pauseVideo",
+                args: []
+              }), "https://www.youtube-nocookie.com");
+            }
+          }
+        });
+      }
+
+      document.addEventListener("pointerdown", () => {
+        const activeSlide = track.querySelectorAll(".water-reel-slide")[currentIndex];
+        if (!activeSlide) return;
+        const video = activeSlide.querySelector("video");
+        const song = activeSlide.querySelector("audio");
+        const iframe = activeSlide.querySelector("iframe");
+        if (video) {
+          video.muted = video.dataset.hasSong === "true" || !soundEnabled;
+          video.play().catch(() => {});
+        }
+        if (song) {
+          song.muted = !soundEnabled;
+          song.play().catch(() => {});
+        }
+        if (iframe && iframe.dataset.provider === "youtube") {
+          iframe.contentWindow.postMessage(JSON.stringify({
+            event: "command",
+            func: soundEnabled ? "unMute" : "mute",
+            args: []
+          }), "https://www.youtube-nocookie.com");
+          iframe.contentWindow.postMessage(JSON.stringify({
+            event: "command",
+            func: "playVideo",
+            args: []
+          }), "https://www.youtube-nocookie.com");
+        } else if (iframe && iframe.dataset.provider === "instagram") {
+          iframe.src = iframe.dataset.src;
+        }
+      }, { once: true });
+
       document.getElementById("waterSubmitAdd").addEventListener("click", async () => {
         if (!isEditor) return;
         const src = reelUrl.value.trim();
-        if (!src) return;
-
-        if (!diary) {
-          diary = { currentPagePair: 0, isReadMode: false, pages: [{ pageNumber: 1, items: [] }] };
-        }
-        if (!Array.isArray(diary.reelLibrary)) diary.reelLibrary = [];
-        let imageSrc = null;
-        let songSrc = songUrl.value.trim() || null;
-        if (reelImageFile.files[0]) imageSrc = await uploadFile(reelImageFile.files[0]);
-        if (songFile.files[0]) songSrc = await uploadFile(songFile.files[0]);
-
-        diary.reelLibrary.push({
-          id: `reel-${Date.now()}`,
-          src,
-          imageSrc,
-          songSrc,
-          songStart: Number(songStart.value) || 0,
-          songEnd: Number(songEnd.value) || 0,
-          createdAt: Date.now()
-        });
-
-        const editorKey = sessionStorage.getItem("editor_key") || "Haarsh20";
-        const response = await fetch("/api/diary", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Editor-Key": editorKey
-          },
-          body: JSON.stringify({ data: diary })
-        });
-        const json = await response.json();
-        if (!response.ok || !json.success) {
-          alert(json.message || "Reel could not be saved");
+        if (!src) {
+          setStatus("Reel link required.", true);
+          reelUrl.focus();
           return;
         }
 
-        reels = diary.reelLibrary;
-        localStorage.setItem("love_diary_data", JSON.stringify(diary));
-        modal.classList.add("hidden");
-        reelUrl.value = "";
-        songUrl.value = "";
-        clearReelForm();
-        renderReels();
+        setActionState(submitBtn, "Adding...", true);
+        setStatus("Saving reel...");
+        try {
+          if (!diary) {
+            diary = { currentPagePair: 0, isReadMode: false, pages: [{ pageNumber: 1, items: [] }] };
+          }
+          if (!Array.isArray(diary.reelLibrary)) diary.reelLibrary = [];
+          let imageSrc = null;
+          let songSrc = songUrl.value.trim() || null;
+          if (reelImageFile.files[0]) imageSrc = await uploadFile(reelImageFile.files[0]);
+          if (songFile.files[0]) songSrc = await uploadFile(songFile.files[0]);
+
+          diary.reelLibrary.push({
+            id: `reel-${Date.now()}`,
+            src,
+            imageSrc,
+            songSrc,
+            songStart: Number(songStart.value) || 0,
+            songEnd: Number(songEnd.value) || 0,
+            createdAt: Date.now()
+          });
+
+          await saveDiary();
+          reels = diary.reelLibrary;
+          localStorage.setItem("love_diary_data", JSON.stringify(diary));
+          modal.classList.add("hidden");
+          clearReelForm();
+          renderReels();
+          setStatus("Reel added.");
+        } catch (error) {
+          setStatus(error.message || "Reel could not be added.", true);
+        } finally {
+          setActionState(submitBtn, "Adding...", false);
+          if (!reelSelect.value) {
+            saveBtn.disabled = true;
+            deleteBtn.disabled = true;
+          }
+        }
       });
 
       document.getElementById("waterSaveReel").addEventListener("click", async () => {
@@ -1057,25 +1415,38 @@
         const index = Number(reelSelect.value);
         if (!Number.isInteger(index) || !reels[index]) return;
 
-        let imageSrc = reels[index].imageSrc || null;
-        let songSrc = songUrl.value.trim() || reels[index].songSrc || null;
-        if (reelImageFile.files[0]) imageSrc = await uploadFile(reelImageFile.files[0]);
-        if (songFile.files[0]) songSrc = await uploadFile(songFile.files[0]);
+        setActionState(saveBtn, "Saving...", true);
+        setStatus("Saving changes...");
+        try {
+          let imageSrc = reels[index].imageSrc || null;
+          let songSrc = songUrl.value.trim() || reels[index].songSrc || null;
+          if (reelImageFile.files[0]) imageSrc = await uploadFile(reelImageFile.files[0]);
+          if (songFile.files[0]) songSrc = await uploadFile(songFile.files[0]);
 
-        reels[index] = {
-          ...reels[index],
-          src: reelUrl.value.trim(),
-          imageSrc,
-          songSrc,
-          songStart: Number(songStart.value) || 0,
-          songEnd: Number(songEnd.value) || 0
-        };
-        diary.reelLibrary = reels;
-        await saveDiary();
-        localStorage.setItem("love_diary_data", JSON.stringify(diary));
-        modal.classList.add("hidden");
-        clearReelForm();
-        renderReels();
+          reels[index] = {
+            ...reels[index],
+            src: reelUrl.value.trim(),
+            imageSrc,
+            songSrc,
+            songStart: Number(songStart.value) || 0,
+            songEnd: Number(songEnd.value) || 0
+          };
+          diary.reelLibrary = reels;
+          await saveDiary();
+          localStorage.setItem("love_diary_data", JSON.stringify(diary));
+          modal.classList.add("hidden");
+          clearReelForm();
+          renderReels();
+          setStatus("Changes saved.");
+        } catch (error) {
+          setStatus(error.message || "Changes could not be saved.", true);
+        } finally {
+          setActionState(saveBtn, "Saving...", false);
+          if (!reelSelect.value) {
+            saveBtn.disabled = true;
+            deleteBtn.disabled = true;
+          }
+        }
       });
 
       async function saveDiary() {
@@ -1098,28 +1469,54 @@
         if (!isEditor) return;
         const index = Number(reelSelect.value);
         if (!Number.isInteger(index) || !reels[index]) return;
-        reels.splice(index, 1);
-        diary.reelLibrary = reels;
-        await saveDiary();
-        localStorage.setItem("love_diary_data", JSON.stringify(diary));
-        modal.classList.add("hidden");
-        clearReelForm();
-        renderReels();
+        setActionState(deleteBtn, "Deleting...", true);
+        setStatus("Deleting reel...");
+        try {
+          reels.splice(index, 1);
+          diary.reelLibrary = reels;
+          await saveDiary();
+          localStorage.setItem("love_diary_data", JSON.stringify(diary));
+          modal.classList.add("hidden");
+          clearReelForm();
+          renderReels();
+          setStatus("Reel deleted.");
+        } catch (error) {
+          setStatus(error.message || "Reel could not be deleted.", true);
+        } finally {
+          setActionState(deleteBtn, "Deleting...", false);
+          if (!reelSelect.value) {
+            saveBtn.disabled = true;
+            deleteBtn.disabled = true;
+          }
+        }
       });
 
       document.getElementById("waterDetectSong").addEventListener("click", async () => {
         const reel = reelUrl.value.trim();
-        if (!reel) return;
-        const response = await fetch("/api/detect-reel-song", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: reel })
-        });
-        const json = await response.json();
-        if (response.ok && json.success && json.songUrl) {
-          songUrl.value = json.songUrl;
-        } else {
-          alert(json.message || "Song could not be detected");
+        if (!reel) {
+          setStatus("Enter a reel URL first.", true);
+          return;
+        }
+        const detectBtn = document.getElementById("waterDetectSong");
+        setActionState(detectBtn, "Detecting...", true);
+        setStatus("Detecting song...");
+        try {
+          const response = await fetch("/api/detect-reel-song", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: reel })
+          });
+          const json = await response.json();
+          if (response.ok && json.success && json.songUrl) {
+            songUrl.value = json.songUrl;
+            setStatus("Song detected.");
+          } else {
+            throw new Error(json.message || "Song could not be detected");
+          }
+        } catch (error) {
+          setStatus(error.message || "Song detection failed.", true);
+        } finally {
+          setActionState(detectBtn, "Detecting...", false);
         }
       });
 
